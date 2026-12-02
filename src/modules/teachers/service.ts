@@ -2,6 +2,7 @@ import { Prisma, type Membership, type UserStatus } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { conflictError, notFoundError, validationError } from "../../lib/errors.js";
 import { ScryptPasswordHasher } from "../auth/index.js";
+import { setUserDeletedAt, updateUserFieldsInTransaction } from "../users/database.js";
 import type {
   CreateTeacherBranchInput,
   CreateTeacherClassInput,
@@ -397,14 +398,14 @@ export async function updateTeacher(
   }
 
   try {
-    const data: Prisma.UserUpdateInput = {
+    const data = {
       ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
       ...(input.email !== undefined ? { email: input.email } : {}),
       ...(input.phone !== undefined ? { phone: input.phone } : {}),
       ...(input.birthYear !== undefined ? { birthYear: input.birthYear } : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
     };
-    await prisma.user.update({ where: { id: userId }, data });
+    await updateUserFieldsInTransaction(userId, data);
     return await getTeacher(userId);
   } catch (err) {
     throw translateTeacherError(err);
@@ -417,10 +418,12 @@ export async function softDeleteTeacher(userId: string): Promise<{ id: string; d
     throw notFoundError("Öğretmen bulunamadı");
   }
 
-  const updated = await prisma.user.update({
-    where: { id: userId },
-    data: { deletedAt: new Date() },
-    select: { id: true, deletedAt: true },
+  const updated = await prisma.$transaction(async (tx) => {
+    await setUserDeletedAt(tx, userId, new Date());
+    return tx.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { id: true, deletedAt: true },
+    });
   });
   if (updated.deletedAt === null) {
     throw new Error("softDeleteTeacher: deletedAt set edilemedi");

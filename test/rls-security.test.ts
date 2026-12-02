@@ -36,6 +36,7 @@ const TENANT_A = "99999995-0000-7000-8000-00000000000a";
 const TENANT_B = "99999995-0000-7000-8000-00000000000b";
 const USER_ID = "99999995-0000-7000-8000-000000000001";
 const OTHER_USER_ID = "99999995-0000-7000-8000-000000000002";
+const SUPER_ADMIN_ID = "99999995-0000-7000-8000-000000000003";
 const ACCOUNT_DELETION_REQUEST_ID = "99999995-0000-7000-8000-0000000000d1";
 const SUPPORT_TICKET_ID = "99999995-0000-7000-8000-0000000000d2";
 const OTHER_SUPPORT_TICKET_ID = "99999995-0000-7000-8000-0000000000d3";
@@ -78,7 +79,15 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
     await prisma.accountDeletionRequest.deleteMany({
       where: { userId: { in: [USER_ID, OTHER_USER_ID] } },
     });
-    await prisma.user.deleteMany({ where: { id: { in: [USER_ID, OTHER_USER_ID] } } });
+    await prisma.membership.deleteMany({
+      where: {
+        tenantId: { in: [TENANT_A, TENANT_B] },
+        userId: { in: [USER_ID, OTHER_USER_ID, SUPER_ADMIN_ID] },
+      },
+    });
+    await prisma.user.deleteMany({
+      where: { id: { in: [USER_ID, OTHER_USER_ID, SUPER_ADMIN_ID] } },
+    });
     await prisma.content.deleteMany({ where: { id: { in: testContentIds } } });
     await prisma.tenant.deleteMany({ where: { id: { in: [TENANT_A, TENANT_B] } } });
 
@@ -89,6 +98,12 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
           id: OTHER_USER_ID,
           email: "rls-deletion-other@example.test",
           displayName: "RLS Other",
+        },
+        {
+          id: SUPER_ADMIN_ID,
+          email: "rls-super-admin@example.test",
+          displayName: "RLS Platform Admin",
+          platformRole: "SUPER_ADMIN",
         },
       ],
     });
@@ -141,12 +156,19 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
       },
     });
 
-    // Tenant tablosunda RLS yok; oku_app INSERT yetkisine sahip.
-    await app.tenant.create({
+    // Tenant fixtures are created by the test owner; runtime tenant creation
+    // is intentionally restricted to personal onboarding or tenant admins.
+    await prisma.tenant.create({
       data: { id: TENANT_A, type: "ORGANIZATION", name: "Tenant A" },
     });
-    await app.tenant.create({
+    await prisma.tenant.create({
       data: { id: TENANT_B, type: "ORGANIZATION", name: "Tenant B" },
+    });
+    await prisma.membership.createMany({
+      data: [
+        { tenantId: TENANT_A, userId: USER_ID, role: "OWNER", status: "ACTIVE" },
+        { tenantId: TENANT_B, userId: OTHER_USER_ID, role: "OWNER", status: "ACTIVE" },
+      ],
     });
 
     // Content A: kendi tenant context'i ile.
@@ -160,15 +182,16 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
             type: "PASSAGE",
             title: "Tenant A icerigi",
             difficulty: 0.5,
+            status: "PUBLISHED",
           },
         });
       },
       app,
     );
 
-    // Content B: kendi tenant context'i ile (başka tenant yazamaz).
+    // Content B belongs to the other tenant and its own administrator.
     await withTenantContext(
-      { userId: USER_ID, tenantId: TENANT_B, platformRole: null },
+      { userId: OTHER_USER_ID, tenantId: TENANT_B, platformRole: null },
       async (tx) => {
         await tx.content.create({
           data: {
@@ -177,15 +200,16 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
             type: "PASSAGE",
             title: "Tenant B icerigi",
             difficulty: 0.5,
+            status: "PUBLISHED",
           },
         });
       },
       app,
     );
 
-    // Global content: platform rolü ile.
+    // Global content: the persisted platform Super Admin identity.
     await withTenantContext(
-      { userId: USER_ID, tenantId: TENANT_A, platformRole: "SUPER_ADMIN" },
+      { userId: SUPER_ADMIN_ID, tenantId: TENANT_A, platformRole: "SUPER_ADMIN" },
       async (tx) => {
         await tx.content.create({
           data: {
@@ -194,6 +218,7 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
             type: "PASSAGE",
             title: "Global icerik",
             difficulty: 0.5,
+            status: "PUBLISHED",
           },
         });
       },
@@ -224,7 +249,15 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
       where: { userId: { in: [USER_ID, OTHER_USER_ID] } },
     });
     await prisma.content.deleteMany({ where: { id: { in: testContentIds } } });
-    await prisma.user.deleteMany({ where: { id: { in: [USER_ID, OTHER_USER_ID] } } });
+    await prisma.membership.deleteMany({
+      where: {
+        tenantId: { in: [TENANT_A, TENANT_B] },
+        userId: { in: [USER_ID, OTHER_USER_ID, SUPER_ADMIN_ID] },
+      },
+    });
+    await prisma.user.deleteMany({
+      where: { id: { in: [USER_ID, OTHER_USER_ID, SUPER_ADMIN_ID] } },
+    });
     await prisma.tenant.deleteMany({ where: { id: { in: [TENANT_A, TENANT_B] } } });
     await app.$disconnect();
   });
@@ -257,9 +290,22 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
     ).rejects.toThrow();
   });
 
-  it("platformRole SUPER_ADMIN: global content INSERT ve DELETE izinlidir", async () => {
+  it("SUPER_ADMIN GUC tek başına gerçek Super Admin kimliği olmadan yetki vermez", async () => {
+    await expect(
+      withTenantContext(
+        { userId: USER_ID, tenantId: TENANT_A, platformRole: "SUPER_ADMIN" },
+        (tx) =>
+          tx.content.create({
+            data: { tenantId: null, type: "ARTICLE", title: "forged-global", difficulty: 0.6 },
+          }),
+        app,
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("gerçek Super Admin global content INSERT ve DELETE yapabilir", async () => {
     const created = await withTenantContext(
-      { userId: USER_ID, tenantId: TENANT_A, platformRole: "SUPER_ADMIN" },
+      { userId: SUPER_ADMIN_ID, tenantId: TENANT_A, platformRole: "SUPER_ADMIN" },
       async (tx) => {
         return tx.content.create({
           data: { tenantId: null, type: "ARTICLE", title: "g-write", difficulty: 0.6 },
@@ -270,7 +316,7 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
     testContentIds.push(created.id);
 
     await withTenantContext(
-      { userId: USER_ID, tenantId: TENANT_A, platformRole: "SUPER_ADMIN" },
+      { userId: SUPER_ADMIN_ID, tenantId: TENANT_A, platformRole: "SUPER_ADMIN" },
       async (tx) => {
         await tx.content.delete({ where: { id: created.id } });
       },
@@ -308,9 +354,9 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
   });
 
   it("transaction sonrası platform yetkisi taşmaz (GUC kalıntısı boş string)", async () => {
-    // SUPER_ADMIN transaction'ı: bu bağlantıya (connection_limit=1) GUC yazar.
+    // Gerçek Super Admin transaction'ı: bu bağlantıya (connection_limit=1) GUC yazar.
     await withTenantContext(
-      { userId: USER_ID, tenantId: TENANT_A, platformRole: "SUPER_ADMIN" },
+      { userId: SUPER_ADMIN_ID, tenantId: TENANT_A, platformRole: "SUPER_ADMIN" },
       async (tx) => {
         await tx.content.count();
       },
@@ -395,7 +441,7 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
     expect(cancelled.cancelledAt).toBeInstanceOf(Date);
 
     const adminRows = await withTenantContext(
-      { userId: USER_ID, tenantId: null, platformRole: "SUPER_ADMIN" },
+      { userId: SUPER_ADMIN_ID, tenantId: null, platformRole: "SUPER_ADMIN" },
       (tx) => tx.accountDeletionRequest.findMany({ select: { id: true } }),
       app,
     );
@@ -403,7 +449,7 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
     expect(adminRows.map(({ id }) => id)).toContain(otherRequest.id);
     await expect(
       withTenantContext(
-        { userId: USER_ID, tenantId: null, platformRole: "SUPER_ADMIN" },
+        { userId: SUPER_ADMIN_ID, tenantId: null, platformRole: "SUPER_ADMIN" },
         (tx) =>
           tx.accountDeletionRequest.update({
             where: { id: otherRequest.id },
@@ -413,7 +459,7 @@ describe("RLS: app.platform_role boş string / NULL asla yetki vermez", () => {
       ),
     ).rejects.toThrow();
     await withTenantContext(
-      { userId: USER_ID, tenantId: null, platformRole: "SUPER_ADMIN" },
+      { userId: SUPER_ADMIN_ID, tenantId: null, platformRole: "SUPER_ADMIN" },
       (tx) =>
         tx.accountDeletionRequest.update({
           where: { id: otherRequest.id },

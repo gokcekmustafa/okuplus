@@ -1,7 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
-import { conflictError, notFoundError } from "../../lib/errors.js";
+import { notFoundError } from "../../lib/errors.js";
 import type { AccountProfileInput } from "./schemas.js";
+import { updateUserFields } from "../users/database.js";
 
 const ACCOUNT_PROFILE_SELECT = {
   id: true,
@@ -26,21 +27,18 @@ export async function updateAccountProfile(
   userId: string,
   input: AccountProfileInput,
 ): Promise<AccountProfile> {
-  try {
-    return await prisma.user.update({
-      where: { id: userId },
-      data: {
-        displayName: input.displayName,
-        email: input.email,
-        phone: input.phone ?? null,
-        birthYear: input.birthYear ?? null,
-      },
+  return prisma.$transaction(async (tx) => {
+    await updateUserFields(tx, userId, {
+      displayName: input.displayName,
+      email: input.email,
+      phone: input.phone ?? null,
+      birthYear: input.birthYear ?? null,
+    });
+    const user = await tx.user.findFirst({
+      where: { id: userId, deletedAt: null },
       select: ACCOUNT_PROFILE_SELECT,
     });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      throw conflictError("Bu e-posta adresi zaten kullanımda");
-    }
-    throw error;
-  }
+    if (!user) throw notFoundError("Kullanıcı bulunamadı");
+    return user;
+  });
 }

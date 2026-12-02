@@ -62,13 +62,7 @@ jobs:
       - name: Install mobile dependencies for native runtime tests
         run: npm ci --prefix mobile
 
-      - name: Apply database migrations
-        run: npx prisma migrate deploy
-
-      - name: Generate Prisma client
-        run: npx prisma generate
-
-      - name: Prepare non-superuser RLS test roles
+      - name: Create non-superuser RLS app role before migrations
         run: |
           psql "$PSQL_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           DO $$
@@ -78,10 +72,30 @@ jobs:
             WHEN duplicate_object THEN NULL;
           END
           $$;
+          ALTER ROLE oku_app WITH LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION PASSWORD 'oku_app_pass';
           GRANT CONNECT ON DATABASE oku_plus_test TO oku_app;
           GRANT USAGE ON SCHEMA public TO oku_app;
+          SQL
+
+      - name: Apply database migrations
+        run: npx prisma migrate deploy
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Prepare non-superuser RLS test roles
+        run: |
+          psql "$PSQL_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO oku_app;
           GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO oku_app;
+          REVOKE INSERT, UPDATE ON TABLE public."User" FROM oku_app;
+          GRANT INSERT (
+            "email", "phone", "passwordHash", "displayName", "avatarUrl",
+            "birthYear", "status", "createdAt", "updatedAt"
+          ) ON TABLE public."User" TO oku_app;
+          GRANT UPDATE (
+            "phone", "displayName", "avatarUrl", "birthYear", "lastLoginAt", "updatedAt"
+          ) ON TABLE public."User" TO oku_app;
 
           DO $$
           BEGIN
@@ -141,6 +155,15 @@ jobs:
         env:
           GUEST_RLS_FIXTURE_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: npm run test:guest-rls:fixtures
+
+      - name: Verify User RLS with NOBYPASSRLS app role
+        env:
+          DATABASE_URL: ${{ env.RLS_TEST_DATABASE_URL }}
+          RLS_FIXTURE_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
+          NODE_ENV: test
+          APP_ENV: test
+          LOG_LEVEL: silent
+        run: npx vitest run --reporter=dot test/rls-user-security.test.ts
 
       - name: Lint
         run: npm run lint

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { conflictError, forbiddenError, notFoundError, validationError } from "../../lib/errors.js";
 import { ScryptPasswordHasher } from "../auth/index.js";
+import { setUserDeletedAt, updateUserFields } from "../users/database.js";
 import type {
   CreateBranchInput,
   ListBranchesQuery,
@@ -743,7 +744,7 @@ export async function updateOrganizationTeacher(
 ): Promise<TeacherDetail> {
   const scope = await scopeOf(actor);
   await assertTeacherScope(scope, userId);
-  await prisma.user.update({ where: { id: userId }, data: { ...input } });
+  await prisma.$transaction((tx) => updateUserFields(tx, userId, input));
   return getOrganizationTeacher(actor, userId);
 }
 
@@ -754,10 +755,12 @@ export async function deleteOrganizationTeacher(
   const scope = await scopeOf(actor);
   assertOrganizationAdmin(scope);
   await assertTeacherScope(scope, userId);
-  const updated = await prisma.user.update({
-    where: { id: userId },
-    data: { deletedAt: new Date() },
-    select: { id: true, deletedAt: true },
+  const updated = await prisma.$transaction(async (tx) => {
+    await setUserDeletedAt(tx, userId, new Date());
+    return tx.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { id: true, deletedAt: true },
+    });
   });
   return { id: updated.id, deletedAt: updated.deletedAt! };
 }
@@ -1106,15 +1109,12 @@ export async function updateOrganizationStudent(
   if (!existing) throw notFoundError("Öğrenci bulunamadı");
   await assertStudentScope(scope, existing.studentId);
   await prisma.$transaction(async (tx) => {
-    await tx.user.update({
-      where: { id: existing.studentId },
-      data: {
-        ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
-        ...(input.email !== undefined ? { email: input.email } : {}),
-        ...(input.phone !== undefined ? { phone: input.phone } : {}),
-        ...(input.birthYear !== undefined ? { birthYear: input.birthYear } : {}),
-        ...(input.status !== undefined ? { status: input.status } : {}),
-      },
+    await updateUserFields(tx, existing.studentId, {
+      ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+      ...(input.email !== undefined ? { email: input.email } : {}),
+      ...(input.phone !== undefined ? { phone: input.phone } : {}),
+      ...(input.birthYear !== undefined ? { birthYear: input.birthYear } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
     });
     await tx.studentProfile.update({
       where: { id: profileId },
@@ -1139,10 +1139,12 @@ export async function deleteOrganizationStudent(
     select: { studentId: true },
   });
   if (!existing) throw notFoundError("Öğrenci bulunamadı");
-  const updated = await prisma.user.update({
-    where: { id: existing.studentId },
-    data: { deletedAt: new Date() },
-    select: { id: true, deletedAt: true },
+  const updated = await prisma.$transaction(async (tx) => {
+    await setUserDeletedAt(tx, existing.studentId, new Date());
+    return tx.user.findUniqueOrThrow({
+      where: { id: existing.studentId },
+      select: { id: true, deletedAt: true },
+    });
   });
   return { id: updated.id, deletedAt: updated.deletedAt! };
 }

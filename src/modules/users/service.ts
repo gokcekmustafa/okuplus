@@ -13,6 +13,7 @@ import {
   type AdminEntitlementRecord,
 } from "./account-context.js";
 import { withTenantContext } from "../tenant/context.js";
+import { setUserDeletedAt, setUserPasswordHash, updateUserFields } from "./database.js";
 import type {
   CreateUserInput,
   ListDeletedUsersQuery,
@@ -903,7 +904,7 @@ export async function updateUser(
     throw notFoundError("Kullanıcı bulunamadı");
   }
 
-  const data: Prisma.UserUpdateInput = {
+  const data = {
     ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
     ...(input.email !== undefined ? { email: input.email } : {}),
     ...(input.phone !== undefined ? { phone: input.phone } : {}),
@@ -912,11 +913,7 @@ export async function updateUser(
   };
 
   try {
-    await prisma.user.update({
-      where: { id },
-      data,
-      select: USER_DETAIL_SELECT,
-    });
+    await prisma.$transaction((tx) => updateUserFields(tx, id, data));
     return await getUser(id, actor);
   } catch (err) {
     if (isUniqueViolation(err)) {
@@ -946,14 +943,12 @@ export async function softDeleteUser(
 
   return prisma.$transaction(async (tx) => {
     const deletedAt = new Date();
-    const updated = await tx.user.update({
+    await setUserDeletedAt(tx, id, deletedAt);
+    const updated = await tx.user.findUniqueOrThrow({
       where: { id },
-      data: { deletedAt },
       select: { id: true, deletedAt: true },
     });
-    if (updated.deletedAt === null) {
-      throw new Error("softDeleteUser: deletedAt set edilemedi");
-    }
+    if (updated.deletedAt === null) throw new Error("softDeleteUser: deletedAt set edilemedi");
     await tx.authSession.updateMany({
       where: { userId: id, revokedAt: null },
       data: { revokedAt: deletedAt },
@@ -984,9 +979,9 @@ export async function restoreDeletedUser(
     });
     if (!existing) throw notFoundError("Silinen kullanıcı bulunamadı");
 
-    const restored = await tx.user.update({
+    await setUserDeletedAt(tx, id, null);
+    const restored = await tx.user.findUniqueOrThrow({
       where: { id },
-      data: { deletedAt: null },
       select: { id: true, deletedAt: true },
     });
     if (restored.deletedAt !== null) {
@@ -1074,7 +1069,7 @@ export async function resetUserPassword(
   if (!existing) throw notFoundError("Kullanıcı bulunamadı");
   const passwordHash = await hasher.hash(input.password);
   await prisma.$transaction(async (tx) => {
-    await tx.user.update({ where: { id }, data: { passwordHash } });
+    await setUserPasswordHash(tx, id, passwordHash);
     await tx.auditLog.create({
       data: {
         tenantId: null,
