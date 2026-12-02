@@ -4060,3 +4060,72 @@ dialog::backdrop {
     padding: 16px;
   }
 }
+
+/* Super Admin controls stay reachable and scroll correctly on touch screens. */
+@media (max-width: 900px) {
+  .app.superadmin-shell .sidebar {
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+@media (max-width: 768px) {
+  .app.superadmin-shell .platform-home-heading {
+    align-items: center;
+  }
+
+  .app.superadmin-shell .platform-home-heading > div {
+    min-width: 0;
+  }
+
+  .app.superadmin-shell #platform-dashboard-refresh {
+    min-height: 44px;
+    flex: 0 0 auto;
+  }
+
+  .app.superadmin-shell .table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .app.superadmin-shell .modal-backdrop {
+    align-items: flex-start;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: max(12px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .app.superadmin-shell .modal {
+    box-sizing: border-box;
+    width: min(100%, 760px);
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+
+  .app.superadmin-shell :is(.nav-item, .btn, .user-menu-toggle, .user-segment-tab, .user-list-state-tab) {
+    min-height: 44px;
+  }
+
+  .app.superadmin-shell :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .app.superadmin-shell .tenant-toolbar {
+    align-items: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .app.superadmin-shell .tenant-toolbar > .field {
+    min-width: min(100%, 170px);
+    flex: 1 1 170px;
+  }
+}

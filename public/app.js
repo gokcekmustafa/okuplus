@@ -38,6 +38,7 @@ let profileView = null;
 let accountDeletionAdminPage = 1;
 let accountDeletionAdminFilter = "pending";
 let accountDeletionAdminRequestRevision = 0;
+let platformDashboardRequestRevision = 0;
 let supportAdminPage = 1;
 let supportAdminRequestRevision = 0;
 let notificationPollingTimer = null;
@@ -1516,7 +1517,9 @@ function showDashboard(me) {
     item.classList.toggle("hidden", !visible);
   }
   for (const item of document.querySelectorAll("[data-student-primary]")) {
-    item.classList.toggle("hidden", !isLearnerShellUser);
+    const platformHome =
+      item.dataset.page === "dashboard" && currentPlatformRole === "SUPER_ADMIN";
+    item.classList.toggle("hidden", !isLearnerShellUser && !platformHome);
   }
   for (const item of document.querySelectorAll("[data-personal-billing]")) {
     item.classList.toggle("hidden", !isPersonalBillingUser);
@@ -2264,11 +2267,11 @@ async function submitAdminAccountDeletionAction(event) {
         { method: "POST", body: JSON.stringify(payload) },
       ),
     );
-    message.textContent = "Talep güncellendi. Hesap veya veri silinmedi.";
     await Promise.all([
       loadAdminAccountDeletionDetail(requestId),
       loadAdminAccountDeletionRequests(),
     ]);
+    message.textContent = "Talep güncellendi. Hesap veya veri silinmedi.";
   } catch (error) {
     message.textContent = formatStudentError(
       error,
@@ -2433,8 +2436,8 @@ async function submitAdminSupportAction(event) {
         }),
       }),
     );
-    feedback.textContent = "Destek talebi güncellendi.";
     await Promise.all([loadAdminSupportTicketDetail(ticketId), loadAdminSupportTickets()]);
+    feedback.textContent = "Destek talebi güncellendi.";
   } catch (error) {
     feedback.textContent = formatStudentError(
       error,
@@ -6830,6 +6833,68 @@ function setupLessonEvents() {
 
 // ---------- Navigasyon ----------
 
+async function loadPlatformDashboardSummary() {
+  if (currentPlatformRole !== "SUPER_ADMIN") return;
+  const requestRevision = ++platformDashboardRequestRevision;
+  const status = $("platform-dashboard-status");
+  if (!status) return;
+
+  status.textContent = "Son 30 günün yönetim verileri yükleniyor…";
+  status.dataset.state = "loading";
+  try {
+    const to = new Date();
+    const from = new Date(to);
+    from.setDate(from.getDate() - 29);
+    const query = new URLSearchParams({
+      from: analyticsDateValue(from),
+      to: analyticsDateValue(to),
+    });
+    const data = await parseResponse(
+      await authenticatedFetch(`/admin/analytics/overview?${query.toString()}`, {
+        cache: "no-store",
+      }),
+    );
+    if (requestRevision !== platformDashboardRequestRevision) return;
+    const overview = data?.overview;
+    if (!overview) throw new Error("Yönetim özeti sunucudan alınamadı.");
+
+    const setMetric = (id, value) => {
+      const target = $(id);
+      if (target) {
+        target.textContent = Number.isFinite(value) ? value.toLocaleString("tr-TR") : "—";
+      }
+    };
+    setMetric("platform-dashboard-registered-students", overview.registeredStudents);
+    setMetric("platform-dashboard-active-students", overview.activeStudents);
+    setMetric(
+      "platform-dashboard-sessions",
+      Number(overview.exerciseSessions || 0) + Number(overview.trainingSessions || 0),
+    );
+    setMetric("platform-dashboard-not-continued", overview.startedNotContinuedStudents);
+    setMetric("platform-dashboard-technical-errors", overview.technicalErrors);
+
+    const duration = $("platform-dashboard-duration");
+    if (duration) duration.textContent = analyticsDuration(overview.averageExerciseDurationMs);
+    const sessionBreakdown = $("platform-dashboard-session-breakdown");
+    if (sessionBreakdown) {
+      sessionBreakdown.textContent =
+        `${Number(overview.exerciseSessions || 0).toLocaleString("tr-TR")} egzersiz · ` +
+        `${Number(overview.trainingSessions || 0).toLocaleString("tr-TR")} antrenman`;
+    }
+    status.textContent =
+      `Son 30 gün · ${formatDateTime(data.period.from)} – ${formatDateTime(data.period.to)}`;
+    status.dataset.state = "ready";
+  } catch (error) {
+    if (requestRevision !== platformDashboardRequestRevision) return;
+    status.textContent = error?.message || "Yönetim özeti yüklenemedi. Yeniden deneyin.";
+    status.dataset.state = "error";
+  }
+}
+
+$("platform-dashboard-refresh")?.addEventListener("click", () => {
+  void loadPlatformDashboardSummary();
+});
+
 const PAGES = [
   "dashboard",
   "organization-dashboard",
@@ -7041,6 +7106,7 @@ function navigate(
       void loadLearningPath();
       void loadEntitlements();
     }
+    if (currentPlatformRole === "SUPER_ADMIN") void loadPlatformDashboardSummary();
   } else if (page === "premium-info") {
     recordPremiumTelemetry("PREMIUM_INFO_VIEWED");
     void loadBillingCatalog();

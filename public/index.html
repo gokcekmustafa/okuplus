@@ -981,34 +981,55 @@
           <!-- Ana Sayfa -->
           <section id="page-dashboard" class="page-view">
             <div class="page-head platform-home-heading" data-admin>
-              <h2>Ana Sayfa</h2>
-              <p class="muted">Yönetim alanına hoş geldiniz.</p>
+              <div>
+                <h2>Ana Sayfa</h2>
+                <p class="muted">Yönetim alanına hoş geldiniz.</p>
+              </div>
+              <button
+                id="platform-dashboard-refresh"
+                type="button"
+                class="btn btn-secondary"
+                data-super-admin-only
+                aria-label="Yönetim özetini yenile"
+              >
+                Yenile
+              </button>
             </div>
 
-            <div class="stat-grid" data-admin>
+            <p
+              id="platform-dashboard-status"
+              class="management-dashboard-status muted"
+              data-super-admin-only
+              role="status"
+              aria-live="polite"
+            >
+              Son 30 günün yönetim verileri yükleniyor…
+            </p>
+            <div class="stat-grid" data-super-admin-only>
+              <div class="stat-card">
+                <span class="stat-label">Kayıtlı öğrenci</span>
+                <span id="platform-dashboard-registered-students" class="stat-value">—</span>
+              </div>
               <div class="stat-card">
                 <span class="stat-label">Aktif öğrenci</span>
-                <span class="stat-value">—</span>
+                <span id="platform-dashboard-active-students" class="stat-value">—</span>
               </div>
               <div class="stat-card">
-                <span class="stat-label">Aktif öğretmen</span>
-                <span class="stat-value">—</span>
+                <span class="stat-label">Çalışma oturumu</span>
+                <span id="platform-dashboard-sessions" class="stat-value">—</span>
+                <small id="platform-dashboard-session-breakdown" class="muted"></small>
               </div>
               <div class="stat-card">
-                <span class="stat-label">Sınıf</span>
-                <span class="stat-value">—</span>
+                <span class="stat-label">Ortalama egzersiz süresi</span>
+                <span id="platform-dashboard-duration" class="stat-value">—</span>
               </div>
               <div class="stat-card">
-                <span class="stat-label">Tamamlanan ödev</span>
-                <span class="stat-value">—</span>
+                <span class="stat-label">Devam etmeyen öğrenci</span>
+                <span id="platform-dashboard-not-continued" class="stat-value">—</span>
               </div>
               <div class="stat-card">
-                <span class="stat-label">Ortalama ilerleme</span>
-                <span class="stat-value">—</span>
-              </div>
-              <div class="stat-card">
-                <span class="stat-label">Kazanılan puan</span>
-                <span class="stat-value">—</span>
+                <span class="stat-label">Teknik hata</span>
+                <span id="platform-dashboard-technical-errors" class="stat-value">—</span>
               </div>
             </div>
 

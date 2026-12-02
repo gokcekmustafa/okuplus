@@ -3108,7 +3108,7 @@ body.modal-dragging {
     display: none !important;
   }
 
-  #sidebar-toggle {
+  .student-shell #sidebar-toggle {
     display: none !important;
   }
 }
