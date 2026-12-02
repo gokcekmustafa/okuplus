@@ -37,12 +37,27 @@ describe("guest diagnostic content definition", () => {
       expect(candidate.difficulty).toBe(question.difficulty);
     }
 
+    expect(
+      mapped.find(({ candidate }) => candidate.position === 3)?.candidate.legacyStoredSkillCode,
+    ).toBe("RC_MAIN_IDEA");
+    expect(
+      mapped.find(({ candidate }) => candidate.position === 6)?.candidate.legacyStoredSkillCode,
+    ).toBe("RC_MAIN_IDEA");
+    expect(
+      mapped.find(({ candidate }) => candidate.position === 7)?.candidate.legacyStoredSkillCode,
+    ).toBe("RC_DETAIL");
+
     const second = mapped.find(({ candidate }) => candidate.position === 2)!;
+    const third = mapped.find(({ candidate }) => candidate.position === 3)!;
     const sixth = mapped.find(({ candidate }) => candidate.position === 6)!;
+    const seventh = mapped.find(({ candidate }) => candidate.position === 7)!;
     expect(sixth.content.slug).toBe("kutuphane-rafindaki-harita");
     expect(sixth.question.cognitiveDemand).toBe("INFER");
     expect(sixth.candidate.skillCode).toBe("RC_INFERENCE");
+    expect(third.question.skillCode).toBe("RC_DETAIL");
+    expect(seventh.question.cognitiveDemand).toBe("INFER");
+    expect(seventh.question.skillCode).toBe("RC_INFERENCE");
     expect(sixth.content.slug).not.toBe(second.content.slug);
-    expect(GUEST_DIAGNOSTIC_DEFINITION_VERSION).toBe(2);
+    expect(GUEST_DIAGNOSTIC_DEFINITION_VERSION).toBe(3);
   });
 });

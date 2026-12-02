@@ -94,6 +94,54 @@ type QuestionVersionRow = Prisma.QuestionVersionGetPayload<{
   select: typeof QUESTION_VERSION_SELECT;
 }>;
 
+type CandidateContentVersion = {
+  id: string;
+  contentId: string;
+  body: string;
+};
+
+export type CandidateContentSourceRow = {
+  prompt: string;
+  contentVersion: CandidateContentVersion | null;
+  question: {
+    content: {
+      currentVersion: CandidateContentVersion | null;
+    };
+  };
+};
+
+/**
+ * Resolve the immutable published passage for both linked and legacy
+ * QuestionVersion rows, then enforce the distinct-source contract.
+ */
+export function resolveDistinctCandidateContentVersions(
+  rows: readonly CandidateContentSourceRow[],
+): CandidateContentVersion[] {
+  const resolved = rows.map((row) => row.contentVersion ?? row.question.content.currentVersion);
+  if (resolved.length !== GUEST_DIAGNOSTIC_QUESTION_COUNT || resolved.some((row) => !row)) {
+    throw serviceUnavailableError("Guest Diagnostic için yayınlanmış içerik hazır değil");
+  }
+
+  const versions = resolved as CandidateContentVersion[];
+  const normalizeText = (value: string) =>
+    value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+  const prompts = new Set(rows.map((row) => normalizeText(row.prompt)));
+  const contentVersionIds = new Set(versions.map((row) => row.id));
+  const contentIds = new Set(versions.map((row) => row.contentId));
+  const passages = new Set(versions.map((row) => normalizeText(row.body)));
+  if (
+    prompts.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT ||
+    contentVersionIds.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT ||
+    contentIds.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT ||
+    passages.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT
+  ) {
+    throw serviceUnavailableError(
+      "Guest Diagnostic her adımda farklı bir soru ve metin kullanmalı",
+    );
+  }
+  return versions;
+}
+
 export type GuestAnswerInput = {
   itemId: string;
   clientAnswerId: string;
@@ -219,6 +267,11 @@ function validateQuestionVersion(
   // Older published curriculum rows may predate the contentVersionId link.
   // In that case, use the parent Content's immutable current published version.
   const contentVersion = row?.contentVersion ?? row?.question.content.currentVersion;
+  const storedSkillCode = row?.question.skill?.code;
+  const skillMatches =
+    storedSkillCode === candidate.skillCode ||
+    (candidate.legacyStoredSkillCode !== undefined &&
+      storedSkillCode === candidate.legacyStoredSkillCode);
   if (
     !row ||
     row.id !== candidate.questionVersionId ||
@@ -240,7 +293,7 @@ function validateQuestionVersion(
     contentVersion.content.status !== "PUBLISHED" ||
     contentVersion.content.deletedAt !== null ||
     contentVersion.content.id !== content.id ||
-    row.question.skill?.code !== candidate.skillCode ||
+    !skillMatches ||
     row.difficulty !== candidate.difficulty ||
     row.correctAnswer === null
   ) {
@@ -264,26 +317,7 @@ async function loadPublishedCandidateRows(tx: GuestTransaction): Promise<Questio
   const candidateRows = GUEST_DIAGNOSTIC_CANDIDATES.map((candidate) =>
     byId.get(candidate.questionVersionId)!,
   );
-  const normalizeText = (value: string) =>
-    value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
-  const prompts = new Set(candidateRows.map((row) => normalizeText(row.prompt)));
-  const contentVersionIds = new Set(candidateRows.map((row) => row.contentVersion!.id));
-  const contentIds = new Set(candidateRows.map((row) => row.contentVersion!.contentId));
-  const passages = new Set(
-    candidateRows.map((row) =>
-      normalizeText((row.contentVersion ?? row.question.content.currentVersion)!.body),
-    ),
-  );
-  if (
-    prompts.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT ||
-    contentVersionIds.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT ||
-    contentIds.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT ||
-    passages.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT
-  ) {
-    throw serviceUnavailableError(
-      "Guest Diagnostic her adımda farklı bir soru ve metin kullanmalı",
-    );
-  }
+  resolveDistinctCandidateContentVersions(candidateRows);
 
   const sourceTemplateVersionIds = [
     ...new Set(GUEST_DIAGNOSTIC_CANDIDATES.map((candidate) => candidate.sourceTemplateVersionId)),

@@ -11,6 +11,7 @@ import {
   GUEST_NATIVE_TRANSPORT_VALUE,
 } from "../src/modules/guest-diagnostic/cookies.js";
 import {
+  GUEST_DIAGNOSTIC_CANDIDATES,
   GUEST_DIAGNOSTIC_CONFIG_KEY,
   GUEST_DIAGNOSTIC_DEFINITION_VERSION,
 } from "../src/modules/guest-diagnostic/definition.js";
@@ -84,7 +85,7 @@ function data(response: { body: string }): Record<string, unknown> {
   return value;
 }
 
-integrationDescribe("Guest Diagnostic V1 API integration", () => {
+integrationDescribe("Guest Diagnostic API integration", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let admin: PrismaClient;
   let sessionA: string;
@@ -210,7 +211,14 @@ integrationDescribe("Guest Diagnostic V1 API integration", () => {
                 prompt: true,
                 contentVersionId: true,
                 question: {
-                  select: { skill: { select: { code: true } } },
+                  select: {
+                    skill: { select: { code: true } },
+                    content: {
+                      select: {
+                        currentVersion: { select: { contentId: true, body: true } },
+                      },
+                    },
+                  },
                 },
                 contentVersion: {
                   select: { contentId: true, body: true },
@@ -226,20 +234,25 @@ integrationDescribe("Guest Diagnostic V1 API integration", () => {
     const normalize = (value: string) =>
       value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
     expect(new Set(stored.items.map((item) => item.questionVersionId)).size).toBe(8);
-    expect(
-      new Set(stored.items.map((item) => item.questionVersion.contentVersion?.contentId)).size,
-    ).toBe(8);
+    const passageVersions = stored.items.map(
+      (item) =>
+        item.questionVersion.contentVersion ?? item.questionVersion.question.content.currentVersion,
+    );
+    expect(passageVersions.every(Boolean)).toBe(true);
+    expect(new Set(passageVersions.map((version) => version?.contentId)).size).toBe(8);
     expect(new Set(stored.items.map((item) => normalize(item.questionVersion.prompt))).size).toBe(
       8,
     );
-    expect(
-      new Set(
-        stored.items.map((item) => normalize(item.questionVersion.contentVersion?.body ?? "")),
-      ).size,
-    ).toBe(8);
+    expect(new Set(passageVersions.map((version) => normalize(version?.body ?? ""))).size).toBe(8);
     const sixthItem = stored.items.find((item) => item.position === 6);
     expect(sixthItem?.skillCode).toBe("RC_INFERENCE");
-    expect(sixthItem?.questionVersion.question.skill?.code).toBe("RC_INFERENCE");
+    for (const item of stored.items) {
+      const candidate = GUEST_DIAGNOSTIC_CANDIDATES.find((row) => row.position === item.position)!;
+      expect(item.skillCode).toBe(candidate.skillCode);
+      expect([candidate.skillCode, candidate.legacyStoredSkillCode].filter(Boolean)).toContain(
+        item.questionVersion.question.skill?.code,
+      );
+    }
 
     const resumed = await app.inject({
       method: "POST",
@@ -265,7 +278,13 @@ integrationDescribe("Guest Diagnostic V1 API integration", () => {
       headers: { cookie: cookieHeader(cookiesA) },
     });
     expect(own.statusCode).toBe(200);
-    expect(data(own).questions).toHaveLength(8);
+    const questions = data(own).questions as Array<{ content: { body: string } | null }>;
+    expect(questions).toHaveLength(8);
+    const normalizePassage = (value: string) =>
+      value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+    expect(
+      new Set(questions.map((question) => normalizePassage(question.content?.body ?? ""))).size,
+    ).toBe(8);
 
     const crossSession = await app.inject({
       method: "GET",

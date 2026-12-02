@@ -1,7 +1,7 @@
 import type { ProficiencySkillCode } from "../../curriculum/proficiency-levels.js";
 
 export const GUEST_DIAGNOSTIC_CONFIG_KEY = "OKU-GUEST-DIAGNOSTIC-V1";
-export const GUEST_DIAGNOSTIC_DEFINITION_VERSION = 2;
+export const GUEST_DIAGNOSTIC_DEFINITION_VERSION = 3;
 export const GUEST_DIAGNOSTIC_SCORING_VERSION = 1;
 export const GUEST_DIAGNOSTIC_QUESTION_COUNT = 8;
 export const GUEST_DIAGNOSTIC_MINIMUM_SCORABLE_COUNT = 5;
@@ -12,6 +12,12 @@ export type GuestDiagnosticCandidate = {
   questionId: string;
   sourceTemplateVersionId: string;
   skillCode: ProficiencySkillCode;
+  /**
+   * A few already-published 8G8 Question rows retain an older parent skill
+   * label. Keep that immutable source label explicit while the diagnostic
+   * stores the verified learning skill in skillCode.
+   */
+  legacyStoredSkillCode?: ProficiencySkillCode;
   difficulty: number;
   position: number;
 };
@@ -43,6 +49,7 @@ export const GUEST_DIAGNOSTIC_CANDIDATES: readonly GuestDiagnosticCandidate[] = 
     questionId: "8g8-question-yukaridan-bakinca-2",
     sourceTemplateVersionId: "8g8-template-version-yukaridan-bakinca-v1",
     skillCode: "RC_DETAIL",
+    legacyStoredSkillCode: "RC_MAIN_IDEA",
     difficulty: 0.45,
     position: 3,
   },
@@ -67,6 +74,7 @@ export const GUEST_DIAGNOSTIC_CANDIDATES: readonly GuestDiagnosticCandidate[] = 
     questionId: "8g8-question-kutuphane-rafindaki-harita-3",
     sourceTemplateVersionId: "8g8-template-version-kutuphane-rafindaki-harita-v1",
     skillCode: "RC_INFERENCE",
+    legacyStoredSkillCode: "RC_MAIN_IDEA",
     difficulty: 0.6,
     position: 6,
   },
@@ -75,6 +83,7 @@ export const GUEST_DIAGNOSTIC_CANDIDATES: readonly GuestDiagnosticCandidate[] = 
     questionId: "8g8-question-cicegin-ziyaretcileri-3",
     sourceTemplateVersionId: "8g8-template-version-cicegin-ziyaretcileri-v1",
     skillCode: "RC_INFERENCE",
+    legacyStoredSkillCode: "RC_DETAIL",
     difficulty: 0.6,
     position: 7,
   },
