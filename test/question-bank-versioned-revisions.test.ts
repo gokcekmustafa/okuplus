@@ -43,16 +43,13 @@ describe("versioned multiple-choice question revisions", () => {
     const contentCandidates = QUESTION_BANK_VERSIONED_REVISION_CANDIDATES.filter(
       (candidate) => candidate.revisionKind === "QUESTION_CONTENT",
     );
-    expect(contentCandidates).toHaveLength(7);
-    const cycle2 = contentCandidates.find((candidate) => candidate.baseProgramVersion === 2)!;
+    expect(contentCandidates).toHaveLength(6);
+    expect(
+      contentCandidates.some(
+        (candidate) => candidate.baseProgramId === EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.programId,
+      ),
+    ).toBe(false);
     const cycle3 = contentCandidates.find((candidate) => candidate.baseProgramVersion === 3)!;
-
-    expect(cycle2.changedQuestions.map((item) => item.questionKey)).toEqual([
-      "p1a-v2-evidence-practice-2",
-      "p1a-v2-structure-reinforcement-2",
-      "p1a-v2-transfer-practice-2",
-      "p1a-v2-assessment-4",
-    ]);
     expect(cycle3.changedQuestions.map((item) => item.questionKey)).toEqual([
       "p1a-v3-evidence-practice-1",
       "p1a-v3-evidence-practice-2",
@@ -61,7 +58,7 @@ describe("versioned multiple-choice question revisions", () => {
       "p1a-v3-assessment-1",
     ]);
 
-    for (const candidate of [cycle2, cycle3]) {
+    for (const candidate of [cycle3]) {
       expect(candidate.publicationApproved).toBe(false);
       expect(candidate.editorialReviewStatus).toBe("REVIEW_REQUIRED");
       for (const item of candidate.changedQuestions) {
@@ -133,12 +130,7 @@ describe("versioned multiple-choice question revisions", () => {
       candidate.key.includes("P1-D-VOCABULARY-CONTEXT:question-quality-v3"),
     )!;
 
-    expect(candidateFor(2)?.changedQuestions.map((item) => item.questionKey)).toEqual([
-      "p1a-v2-evidence-practice-2",
-      "p1a-v2-structure-reinforcement-2",
-      "p1a-v2-transfer-practice-2",
-      "p1a-v2-assessment-4",
-    ]);
+    expect(candidateFor(2)).toBeUndefined();
     expect(candidateFor(3)?.changedQuestions.map((item) => item.questionKey)).toEqual([
       "p1a-v3-evidence-practice-1",
       "p1a-v3-evidence-practice-2",

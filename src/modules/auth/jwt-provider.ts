@@ -1,8 +1,8 @@
 import { SignJWT, jwtVerify } from "jose";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import type { MembershipRole, Prisma, User } from "@prisma/client";
-import { prisma } from "../../lib/prisma.js";
+import type { MembershipRole, User } from "@prisma/client";
 import { withTenantContext } from "../tenant/index.js";
+import { findAuthUserByEmail } from "./database.js";
 import {
   personalContextRecoveryError,
   restoreDeletedPersonalContextInTransaction,
@@ -19,14 +19,6 @@ import type {
   VerifiedSession,
 } from "./types.js";
 import { ScryptPasswordHasher, type PasswordHasher } from "./password.js";
-
-/**
- * Sistem (auth bootstrap) kimliği. Login'de e-posta ile kullanıcı aranırken
- * RLS user_read policy'si kimliği henüz bilinmeyen bir kullanıcıya e-posta
- * araması vermez; auth servisi bu nedenle yalnızca kendi iç lookup'ında
- * platform rolü kullanır. Sorgular her zaman doğrulanmış kimlikle sınırlıdır.
- */
-const SYSTEM_USER_ID = "00000000-0000-0000-0000-000000000000";
 
 /**
  * Hesap varlığını timing ile sızdırmamak için: kullanıcı bulunamadığında veya
@@ -81,20 +73,7 @@ export class JwtAuthProvider implements AuthProvider {
   ): Promise<AuthSession> {
     const email = credentials.email.trim().toLowerCase();
 
-    const user = await this.bootstrapLookup(async (tx) => {
-      return tx.user.findUnique({
-        where: { email },
-        select: {
-          id: true,
-          email: true,
-          displayName: true,
-          passwordHash: true,
-          platformRole: true,
-          status: true,
-          deletedAt: true,
-        },
-      });
-    });
+    const user = await findAuthUserByEmail(email);
 
     // Kural 9: kullanıcı hakkında bilgi sızdırmadan genel hata.
     // Hesap varlığını timing ile sızdırmamak için scrypt her durumda çalıştırılır.
@@ -173,47 +152,50 @@ export class JwtAuthProvider implements AuthProvider {
       payload.lockedTenantId,
     );
 
-    const rotated = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw<Array<{ acquired: number }>>`
+    const rotated = await withTenantContext(
+      { userId: payload.sub, tenantId: null, platformRole: null },
+      async (tx) => {
+        await tx.$queryRaw<Array<{ acquired: number }>>`
         SELECT 1::int AS acquired
         FROM pg_advisory_xact_lock(hashtextextended(${`auth-session:${payload.jti}`}, 0))
       `;
-      const current = await tx.authSession.findUnique({ where: { id: payload.jti } });
-      const invalid =
-        !current ||
-        current.userId !== payload.sub ||
-        current.tokenFamilyId !== payload.fid ||
-        current.revokedAt !== null ||
-        current.expiresAt <= new Date() ||
-        !this.hashMatches(presentedHash, current.refreshTokenHash);
+        const current = await tx.authSession.findUnique({ where: { id: payload.jti } });
+        const invalid =
+          !current ||
+          current.userId !== payload.sub ||
+          current.tokenFamilyId !== payload.fid ||
+          current.revokedAt !== null ||
+          current.expiresAt <= new Date() ||
+          !this.hashMatches(presentedHash, current.refreshTokenHash);
 
-      if (invalid) {
-        if (current) {
-          await tx.authSession.updateMany({
-            where: { tokenFamilyId: current.tokenFamilyId, revokedAt: null },
-            data: { revokedAt: new Date(), lastUsedAt: new Date() },
-          });
+        if (invalid) {
+          if (current) {
+            await tx.authSession.updateMany({
+              where: { tokenFamilyId: current.tokenFamilyId, revokedAt: null },
+              data: { revokedAt: new Date(), lastUsedAt: new Date() },
+            });
+          }
+          return false;
         }
-        return false;
-      }
 
-      await tx.authSession.update({
-        where: { id: current.id },
-        data: { revokedAt: new Date(), lastUsedAt: new Date() },
-      });
-      await tx.authSession.create({
-        data: {
-          id: nextSessionId,
-          userId: current.userId,
-          refreshTokenHash: this.hashToken(nextTokens.refreshToken),
-          tokenFamilyId: current.tokenFamilyId,
-          deviceName: current.deviceName,
-          platform: current.platform,
-          expiresAt: nextTokens.refreshTokenExpiresAt,
-        },
-      });
-      return true;
-    });
+        await tx.authSession.update({
+          where: { id: current.id },
+          data: { revokedAt: new Date(), lastUsedAt: new Date() },
+        });
+        await tx.authSession.create({
+          data: {
+            id: nextSessionId,
+            userId: current.userId,
+            refreshTokenHash: this.hashToken(nextTokens.refreshToken),
+            tokenFamilyId: current.tokenFamilyId,
+            deviceName: current.deviceName,
+            platform: current.platform,
+            expiresAt: nextTokens.refreshTokenExpiresAt,
+          },
+        });
+        return true;
+      },
+    );
 
     if (!rotated) throw unauthorizedError("Oturum geçersiz");
     return nextTokens;
@@ -223,26 +205,33 @@ export class JwtAuthProvider implements AuthProvider {
     const payload = await this.verifyJwt(refreshToken, "refresh");
     if (!payload.fid) throw unauthorizedError("Oturum geçersiz");
     const presentedHash = this.hashToken(refreshToken);
-    const session = await prisma.authSession.findUnique({ where: { id: payload.jti } });
-    if (
-      !session ||
-      session.userId !== payload.sub ||
-      session.tokenFamilyId !== payload.fid ||
-      !this.hashMatches(presentedHash, session.refreshTokenHash)
-    ) {
-      throw unauthorizedError("Oturum geçersiz");
-    }
-    await prisma.authSession.updateMany({
-      where: { tokenFamilyId: session.tokenFamilyId, revokedAt: null },
-      data: { revokedAt: new Date(), lastUsedAt: new Date() },
-    });
+    await withTenantContext(
+      { userId: payload.sub, tenantId: null, platformRole: null },
+      async (tx) => {
+        const session = await tx.authSession.findUnique({ where: { id: payload.jti } });
+        if (
+          !session ||
+          session.userId !== payload.sub ||
+          session.tokenFamilyId !== payload.fid ||
+          !this.hashMatches(presentedHash, session.refreshTokenHash)
+        ) {
+          throw unauthorizedError("Oturum geçersiz");
+        }
+        await tx.authSession.updateMany({
+          where: { tokenFamilyId: session.tokenFamilyId, revokedAt: null },
+          data: { revokedAt: new Date(), lastUsedAt: new Date() },
+        });
+      },
+    );
   }
 
   async revokeAllSessions(userId: string): Promise<number> {
-    const result = await prisma.authSession.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date(), lastUsedAt: new Date() },
-    });
+    const result = await withTenantContext({ userId, tenantId: null, platformRole: null }, (tx) =>
+      tx.authSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date(), lastUsedAt: new Date() },
+      }),
+    );
     return result.count;
   }
 
@@ -258,16 +247,18 @@ export class JwtAuthProvider implements AuthProvider {
   > {
     const user = await this.findActiveUser(userId);
     if (user.platformRole) return [];
-    const memberships = (await this.bootstrapLookup(async (tx) => {
-      return tx.membership.findMany({
-        where: { userId: user.id, status: "ACTIVE", deletedAt: null },
-        select: {
-          tenantId: true,
-          role: true,
-          tenant: { select: { type: true, name: true, status: true, deletedAt: true } },
-        },
-      });
-    })) as MembershipRow[];
+    const memberships = await withTenantContext(
+      { userId: user.id, tenantId: null, platformRole: null },
+      (tx) =>
+        tx.membership.findMany({
+          where: { userId: user.id, status: "ACTIVE", deletedAt: null },
+          select: {
+            tenantId: true,
+            role: true,
+            tenant: { select: { type: true, name: true, status: true, deletedAt: true } },
+          },
+        }),
+    );
     const accessible = memberships.filter(
       (m) => m.tenant.status === "ACTIVE" && m.tenant.deletedAt === null,
     );
@@ -284,23 +275,20 @@ export class JwtAuthProvider implements AuthProvider {
   // -------- özel yardımcılar --------
 
   private async findActiveUser(userId: string): Promise<AuthUserRow> {
-    // Token doğrulama sırasında yalnızca JWT'nin subject'i okunur. Bu sorguyu
-    // her istek için interactive transaction'a almak, eşzamanlı statik/UI
-    // isteklerinde transaction pool'unun beklemesine (P2028) yol açıyordu.
-    // Uygulama bağlantısı RLS'i BYPASSRLS ile çalıştırdığından burada erişim
-    // sınırı doğrudan doğrulanmış userId filtresidir; tenant verisi okunmaz.
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        displayName: true,
-        passwordHash: true,
-        platformRole: true,
-        status: true,
-        deletedAt: true,
-      },
-    });
+    const user = await withTenantContext({ userId, tenantId: null, platformRole: null }, (tx) =>
+      tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          displayName: true,
+          passwordHash: true,
+          platformRole: true,
+          status: true,
+          deletedAt: true,
+        },
+      }),
+    );
 
     if (!user || user.deletedAt !== null || user.status !== "ACTIVE") {
       throw unauthorizedError("Oturum geçersiz");
@@ -324,9 +312,9 @@ export class JwtAuthProvider implements AuthProvider {
       return { userId: user.id, tenantId: null, platformRole: user.platformRole };
     }
 
-    const loadMemberships = async (): Promise<MembershipRow[]> =>
-      (await this.bootstrapLookup(async (tx) => {
-        return tx.membership.findMany({
+    const loadMemberships = (): Promise<MembershipRow[]> =>
+      withTenantContext({ userId: user.id, tenantId: null, platformRole: null }, (tx) =>
+        tx.membership.findMany({
           where: {
             userId: user.id,
             status: "ACTIVE",
@@ -337,8 +325,8 @@ export class JwtAuthProvider implements AuthProvider {
             role: true,
             tenant: { select: { type: true, name: true, status: true, deletedAt: true } },
           },
-        });
-      })) as MembershipRow[];
+        }),
+      );
 
     let memberships = await loadMemberships();
 
@@ -357,7 +345,7 @@ export class JwtAuthProvider implements AuthProvider {
         let recovery: Awaited<ReturnType<typeof restoreDeletedPersonalContextInTransaction>>;
         try {
           recovery = await withTenantContext(
-            { userId: SYSTEM_USER_ID, tenantId: null, platformRole: "SUPER_ADMIN" },
+            { userId: user.id, tenantId: null, platformRole: null },
             (tx) =>
               restoreDeletedPersonalContextInTransaction(
                 tx,
@@ -433,17 +421,19 @@ export class JwtAuthProvider implements AuthProvider {
     const sessionId = randomUUID();
     const familyId = randomUUID();
     const tokens = await this.createTokenPair(userId, familyId, sessionId, lockedTenantId);
-    await prisma.authSession.create({
-      data: {
-        id: sessionId,
-        userId,
-        refreshTokenHash: this.hashToken(tokens.refreshToken),
-        tokenFamilyId: familyId,
-        deviceName: metadata.deviceName?.trim() || null,
-        platform: metadata.platform ?? "UNKNOWN",
-        expiresAt: tokens.refreshTokenExpiresAt,
-      },
-    });
+    await withTenantContext({ userId, tenantId: null, platformRole: null }, (tx) =>
+      tx.authSession.create({
+        data: {
+          id: sessionId,
+          userId,
+          refreshTokenHash: this.hashToken(tokens.refreshToken),
+          tokenFamilyId: familyId,
+          deviceName: metadata.deviceName?.trim() || null,
+          platform: metadata.platform ?? "UNKNOWN",
+          expiresAt: tokens.refreshTokenExpiresAt,
+        },
+      }),
+    );
     return tokens;
   }
 
@@ -507,13 +497,6 @@ export class JwtAuthProvider implements AuthProvider {
     const expectedBytes = Buffer.from(expected, "hex");
     return (
       actualBytes.length === expectedBytes.length && timingSafeEqual(actualBytes, expectedBytes)
-    );
-  }
-
-  private async bootstrapLookup<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    return withTenantContext(
-      { userId: SYSTEM_USER_ID, tenantId: null, platformRole: "SUPER_ADMIN" },
-      fn,
     );
   }
 

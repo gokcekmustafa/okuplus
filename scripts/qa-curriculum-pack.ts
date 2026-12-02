@@ -231,6 +231,11 @@ async function main(): Promise<void> {
       fail(`TEST template sayısı eksik: ${templates.length}/9`);
 
     const skillsById = new Map(skills.map((skill) => [skill.id, skill]));
+    const trackSkillCode: Record<string, string> = {
+      "main-idea": "RC_MAIN_IDEA",
+      detail: "RC_DETAIL",
+      inference: "RC_INFERENCE",
+    };
     const configuredLevelCodes = new Set<string>();
     const templateById = new Map(templates.map((template) => [template.id, template]));
     const contentById = new Map(contents.map((content) => [content.id, content]));
@@ -300,17 +305,20 @@ async function main(): Promise<void> {
       for (const [questionIndex, manifestQuestion] of manifestContent.questions.entries()) {
         const question = content.questions[questionIndex];
         const relation = templateVersion.questions[questionIndex];
+        const expectedSkillCode =
+          manifestQuestion.skillCode ?? trackSkillCode[manifestContent.trackId];
+        const expectedSkillId = skills.find((skill) => skill.code === expectedSkillCode)?.id;
         const questionVersion = question?.versions.find(
           (version) => version.id === relation?.questionVersionId,
         );
-        if (!question || !questionVersion || !relation)
+        if (!question || !questionVersion || !relation || !expectedSkillId)
           fail(`TEST soru/version eksik: ${manifestContent.slug}/${questionIndex + 1}`);
         if (
           question.status !== "PUBLISHED" ||
           question.contentId !== contentId ||
           question.position !== questionIndex ||
           question.type !== manifestQuestion.type ||
-          question.skillId !== content.questions[0]?.skillId
+          question.skillId !== expectedSkillId
         )
           fail(
             `TEST soru identity/skill uyuşmazlığı: ${manifestContent.slug}/${questionIndex + 1}`,

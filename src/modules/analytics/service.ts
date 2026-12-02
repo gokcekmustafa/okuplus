@@ -240,6 +240,84 @@ async function loadPlatformStudents(filters: AnalyticsStudentFilters = {}): Prom
   return [...grouped.values()];
 }
 
+/** Most recent persisted learning event, independent of the dashboard date filter. */
+async function latestActivityByStudentIds(studentIds: string[], tenantIds: string[]) {
+  if (studentIds.length === 0 || tenantIds.length === 0) return new Map<string, Date>();
+  const [sessions, training, assignments, assessments, events, progress] = await Promise.all([
+    prisma.exerciseSession.groupBy({
+      by: ["studentId"],
+      where: { studentId: { in: studentIds }, tenantId: { in: tenantIds } },
+      _max: { startedAt: true, completedAt: true },
+    }),
+    prisma.trainingSession.groupBy({
+      by: ["studentId"],
+      where: { studentId: { in: studentIds }, tenantId: { in: tenantIds } },
+      _max: { createdAt: true, completedAt: true, updatedAt: true },
+    }),
+    prisma.studentAssignment.groupBy({
+      by: ["studentId"],
+      where: { studentId: { in: studentIds }, tenantId: { in: tenantIds } },
+      _max: { updatedAt: true },
+    }),
+    prisma.assessmentResult.groupBy({
+      by: ["studentId"],
+      where: { studentId: { in: studentIds }, tenantId: { in: tenantIds } },
+      _max: { completedAt: true },
+    }),
+    prisma.pilotEvent.groupBy({
+      by: ["studentId"],
+      where: {
+        studentId: { in: studentIds },
+        tenantId: { in: tenantIds },
+        eventType: {
+          in: [
+            "LEARNING_PATH_OPENED",
+            "EXERCISE_STARTED",
+            "QUESTION_VIEWED",
+            "QUESTION_ATTEMPTED",
+            "QUESTION_ANSWERED",
+            "EXERCISE_COMPLETED",
+            "EXERCISE_ABANDONED",
+            "EXERCISE_RESUMED",
+            "ASSESSMENT_STARTED",
+            "ASSESSMENT_COMPLETED",
+            "REVIEW_STARTED",
+            "REVIEW_COMPLETED",
+          ],
+        },
+      },
+      _max: { createdAt: true },
+    }),
+    prisma.studentLearningStepProgress.groupBy({
+      by: ["studentId"],
+      where: { studentId: { in: studentIds }, tenantId: { in: tenantIds } },
+      _max: { lastActivityAt: true, updatedAt: true },
+    }),
+  ]);
+  const latest = new Map<string, Date>();
+  const values: Array<{ studentId: string; at: Date | null }>[] = [
+    sessions.flatMap((item) => [
+      { studentId: item.studentId, at: item._max.completedAt },
+      { studentId: item.studentId, at: item._max.startedAt },
+    ]),
+    training.flatMap((item) => [
+      { studentId: item.studentId, at: item._max.completedAt },
+      { studentId: item.studentId, at: item._max.updatedAt },
+      { studentId: item.studentId, at: item._max.createdAt },
+    ]),
+    assignments.map((item) => ({ studentId: item.studentId, at: item._max.updatedAt })),
+    assessments.map((item) => ({ studentId: item.studentId, at: item._max.completedAt })),
+    events.map((item) => ({ studentId: item.studentId, at: item._max.createdAt })),
+    progress.flatMap((item) => [{ studentId: item.studentId, at: item._max.updatedAt }]),
+  ];
+  for (const item of values.flat()) {
+    if (item.at && item.at > (latest.get(item.studentId) ?? new Date(0))) {
+      latest.set(item.studentId, item.at);
+    }
+  }
+  return latest;
+}
+
 function featureForSession(session: {
   context: string;
   assignmentId: string | null;
@@ -321,7 +399,6 @@ export interface AnalyticsStudentListResponse {
 
 async function listOrganizationAnalyticsStudents(
   scope: OrganizationScope,
-  range: AnalyticsRange,
   page: number,
   pageSize: number,
   filters: AnalyticsStudentFilters = {},
@@ -332,52 +409,7 @@ async function listOrganizationAnalyticsStudents(
   ]);
   if (pageRows.length === 0) return { items: [], total, page, pageSize };
   const ids = pageRows.map((row) => row.studentId);
-  const [sessions, training, events, progress] = await Promise.all([
-    prisma.exerciseSession.findMany({
-      where: {
-        tenantId: scope.tenantId,
-        studentId: { in: ids },
-        startedAt: { gte: range.from, lt: range.toExclusive },
-      },
-      select: { studentId: true, startedAt: true },
-    }),
-    prisma.trainingSession.findMany({
-      where: {
-        tenantId: scope.tenantId,
-        studentId: { in: ids },
-        createdAt: { gte: range.from, lt: range.toExclusive },
-      },
-      select: { studentId: true, createdAt: true },
-    }),
-    prisma.pilotEvent.findMany({
-      where: {
-        tenantId: scope.tenantId,
-        studentId: { in: ids },
-        occurredAt: { gte: range.from, lt: range.toExclusive },
-      },
-      select: { studentId: true, occurredAt: true },
-    }),
-    prisma.studentLearningStepProgress.findMany({
-      where: {
-        tenantId: scope.tenantId,
-        studentId: { in: ids },
-        lastActivityAt: { gte: range.from, lt: range.toExclusive },
-      },
-      select: { studentId: true, lastActivityAt: true },
-    }),
-  ]);
-  const last = new Map<string, Date>();
-  for (const row of [
-    ...sessions.map((x) => ({ id: x.studentId, at: x.startedAt })),
-    ...training.map((x) => ({ id: x.studentId, at: x.createdAt })),
-    ...events.map((x) => ({ id: x.studentId, at: x.occurredAt })),
-    ...progress.flatMap((x) =>
-      x.lastActivityAt ? [{ id: x.studentId, at: x.lastActivityAt }] : [],
-    ),
-  ]) {
-    const current = last.get(row.id);
-    if (!current || row.at > current) last.set(row.id, row.at);
-  }
+  const last = await latestActivityByStudentIds(ids, [scope.tenantId]);
   return {
     items: pageRows.map((row) => ({ ...row, lastActivityAt: last.get(row.studentId) ?? null })),
     total,
@@ -820,14 +852,8 @@ async function getOrganizationAnalyticsStudentDetail(
     }
     areaMap.set(path.area, area);
   }
-  const lastActivityCandidates = [
-    ...stepProgress.map((item) => item.lastActivityAt ?? item.updatedAt),
-    ...sessions.map((item) => item.completedAt ?? item.startedAt),
-    ...training.map((item) => item.completedAt ?? item.updatedAt),
-    ...events.map((item) => item.occurredAt),
-  ];
-  const lastActivityAt =
-    lastActivityCandidates.sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+  const allTimeLastActivity = await latestActivityByStudentIds([studentId], [scope.tenantId]);
+  const lastActivityAt = allTimeLastActivity.get(studentId) ?? null;
   const allAttempts = sessions.flatMap((session) => session.attempts);
   const correct = allAttempts.filter((attempt) => attempt.isCorrect === true).length;
   const wrong = allAttempts.filter((attempt) => attempt.isCorrect === false).length;
@@ -1115,7 +1141,6 @@ async function getPlatformAnalyticsOverview(
 }
 
 async function listPlatformAnalyticsStudents(
-  range: AnalyticsRange,
   page: number,
   pageSize: number,
   filters: AnalyticsStudentFilters,
@@ -1127,52 +1152,7 @@ async function listPlatformAnalyticsStudents(
   const pageRows = students.slice((page - 1) * pageSize, page * pageSize);
   if (pageRows.length === 0) return { items: [], total: students.length, page, pageSize };
   const ids = pageRows.map((row) => row.studentId);
-  const [sessions, training, events, progress] = await Promise.all([
-    prisma.exerciseSession.findMany({
-      where: {
-        tenantId: { in: tenantIds },
-        studentId: { in: ids },
-        startedAt: { gte: range.from, lt: range.toExclusive },
-      },
-      select: { studentId: true, startedAt: true },
-    }),
-    prisma.trainingSession.findMany({
-      where: {
-        tenantId: { in: tenantIds },
-        studentId: { in: ids },
-        createdAt: { gte: range.from, lt: range.toExclusive },
-      },
-      select: { studentId: true, createdAt: true },
-    }),
-    prisma.pilotEvent.findMany({
-      where: {
-        tenantId: { in: tenantIds },
-        studentId: { in: ids },
-        occurredAt: { gte: range.from, lt: range.toExclusive },
-      },
-      select: { studentId: true, occurredAt: true },
-    }),
-    prisma.studentLearningStepProgress.findMany({
-      where: {
-        tenantId: { in: tenantIds },
-        studentId: { in: ids },
-        lastActivityAt: { gte: range.from, lt: range.toExclusive },
-      },
-      select: { studentId: true, lastActivityAt: true },
-    }),
-  ]);
-  const last = new Map<string, Date>();
-  for (const row of [
-    ...sessions.map((x) => ({ id: x.studentId, at: x.startedAt })),
-    ...training.map((x) => ({ id: x.studentId, at: x.createdAt })),
-    ...events.map((x) => ({ id: x.studentId, at: x.occurredAt })),
-    ...progress.flatMap((x) =>
-      x.lastActivityAt ? [{ id: x.studentId, at: x.lastActivityAt }] : [],
-    ),
-  ]) {
-    const current = last.get(row.id);
-    if (!current || row.at > current) last.set(row.id, row.at);
-  }
+  const last = await latestActivityByStudentIds(ids, tenantIds);
   return {
     items: pageRows.map((row) => ({ ...row, lastActivityAt: last.get(row.studentId) ?? null })),
     total: students.length,
@@ -1307,8 +1287,8 @@ export async function listAnalyticsStudents(
   filters: AnalyticsStudentFilters = {},
 ): Promise<AnalyticsStudentListResponse> {
   return scope.kind === "PLATFORM"
-    ? listPlatformAnalyticsStudents(range, page, pageSize, filters)
-    : listOrganizationAnalyticsStudents(scope.organization, range, page, pageSize, filters);
+    ? listPlatformAnalyticsStudents(page, pageSize, filters)
+    : listOrganizationAnalyticsStudents(scope.organization, page, pageSize, filters);
 }
 
 export async function getAnalyticsOverview(
@@ -1328,4 +1308,144 @@ export async function getAnalyticsStudentDetail(
   return scope.kind === "PLATFORM"
     ? getPlatformAnalyticsStudentDetail(scope, studentId, range)
     : getOrganizationAnalyticsStudentDetail(scope.organization, studentId, range);
+}
+
+export type AnalyticsQuestionFilters = {
+  skillCode?: string;
+  source?: "LEARNING_PATH" | "TRAINING" | "ASSESSMENT" | "ASSIGNMENT" | "PRACTICE";
+  result?: "CORRECT" | "INCORRECT" | "UNSCORED";
+};
+
+export async function listAnalyticsStudentQuestions(
+  scope: AnalyticsScope,
+  studentId: string,
+  range: AnalyticsRange,
+  page: number,
+  pageSize: number,
+  filters: AnalyticsQuestionFilters = {},
+) {
+  let tenantIds: string[];
+  if (scope.kind === "PLATFORM") {
+    const student = (await loadPlatformStudents()).find((item) => item.studentId === studentId);
+    if (!student) throw forbiddenError("Bu öğrenci analitiği için yetkiniz yok");
+    tenantIds = student.tenantConnections.map((tenant) => tenant.id);
+  } else {
+    await assertStudentScope(scope.organization, studentId);
+    const visible = await loadScopedStudents(scope.organization, studentId);
+    if (!visible[0]) throw forbiddenError("Bu öğrenci analitiği için yetkiniz yok");
+    tenantIds = [scope.organization.tenantId];
+  }
+
+  const sessionWhere: Prisma.ExerciseSessionWhereInput = {
+    studentId,
+    tenantId: { in: tenantIds },
+    startedAt: { gte: range.from, lt: range.toExclusive },
+    ...(filters.source === "ASSESSMENT" ? { assessmentId: { not: null } } : {}),
+    ...(filters.source === "ASSIGNMENT" ? { assignmentId: { not: null } } : {}),
+    ...(filters.source === "LEARNING_PATH"
+      ? { learningStepId: { not: null }, assignmentId: null, assessmentId: null }
+      : {}),
+    ...(filters.source === "PRACTICE"
+      ? { learningStepId: null, assignmentId: null, assessmentId: null, trainingSessionItem: null }
+      : {}),
+    ...(filters.source === "TRAINING" ? { trainingSessionItem: { isNot: null } } : {}),
+  };
+  const where: Prisma.AttemptWhereInput = {
+    session: sessionWhere,
+    answeredAt: { gte: range.from, lt: range.toExclusive },
+    ...(filters.skillCode
+      ? { questionVersion: { question: { skill: { code: filters.skillCode } } } }
+      : {}),
+    ...(filters.result === "CORRECT" ? { isCorrect: true } : {}),
+    ...(filters.result === "INCORRECT" ? { isCorrect: false } : {}),
+    ...(filters.result === "UNSCORED" ? { isCorrect: null } : {}),
+  };
+  const [rows, total, questionKeys, firstAttempts] = await Promise.all([
+    prisma.attempt.findMany({
+      where,
+      orderBy: [{ answeredAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+      select: {
+        id: true,
+        sessionId: true,
+        questionVersionId: true,
+        answer: true,
+        isCorrect: true,
+        responseOrder: true,
+        retryCount: true,
+        firstAttemptCorrect: true,
+        finalResult: true,
+        timeSpentMs: true,
+        interactionDurationMs: true,
+        answerDurationMs: true,
+        hintUsed: true,
+        answeredAt: true,
+        session: {
+          select: {
+            startedAt: true,
+            context: true,
+            assignmentId: true,
+            assessmentId: true,
+            learningStepId: true,
+            trainingSessionItem: { select: { id: true } },
+            templateVersion: { select: { template: { select: { title: true } } } },
+            learningStep: { select: { id: true, stableKey: true, title: true } },
+          },
+        },
+        questionVersion: {
+          select: {
+            id: true,
+            version: true,
+            prompt: true,
+            options: true,
+            correctAnswer: true,
+            explanation: true,
+            difficulty: true,
+            contentVersion: { select: { id: true, contentId: true, title: true, body: true } },
+            question: { select: { skill: { select: { code: true, name: true } } } },
+          },
+        },
+      },
+    }),
+    prisma.attempt.count({ where }),
+    prisma.attempt.groupBy({
+      by: ["sessionId", "questionVersionId"],
+      where,
+    }),
+    prisma.attempt.groupBy({
+      by: ["isCorrect"],
+      where: { ...where, responseOrder: 1 },
+      _count: true,
+    }),
+  ]);
+  const firstScoredCount = firstAttempts.reduce(
+    (sum, item) => sum + (item.isCorrect === null ? 0 : item._count),
+    0,
+  );
+  const firstCorrectCount = firstAttempts.find((item) => item.isCorrect === true)?._count ?? 0;
+  return {
+    items: rows.map((row) => ({
+      ...row,
+      source: row.session.assessmentId
+        ? "ASSESSMENT"
+        : row.session.assignmentId
+          ? "ASSIGNMENT"
+          : row.session.trainingSessionItem
+            ? "TRAINING"
+            : row.session.learningStepId
+              ? "LEARNING_PATH"
+              : "PRACTICE",
+      measuredDurationMs: row.answerDurationMs,
+    })),
+    page,
+    pageSize,
+    totalAttempts: total,
+    uniqueQuestionCount: questionKeys.length,
+    firstAttempt: {
+      correct: firstCorrectCount,
+      scored: firstScoredCount,
+      accuracy: percentage(firstCorrectCount, firstScoredCount),
+    },
+  };
 }

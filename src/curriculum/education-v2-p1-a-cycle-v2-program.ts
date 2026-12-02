@@ -30,7 +30,7 @@ export const EDUCATION_V2_P1_A_CYCLE_V2_PATH_CODE =
   "EDUCATION_V2_P1_A_MEANING_STRUCTURE_CYCLE_2_G8_12";
 export const EDUCATION_V2_P1_A_CYCLE_V2_AGE_BAND = "13–17";
 export const EDUCATION_V2_P1_A_CYCLE_V2_TECHNICAL_COMPLETION_SCORE = 0.75;
-export type EducationV2P1ACycleV2SourceStatus = "PUBLISHED";
+export type EducationV2P1ACycleV2SourceStatus = "PUBLISHED" | "REVIEW_REQUIRED";
 /** Product-owner publication decision for this immutable release package. */
 export const EDUCATION_V2_P1_A_CYCLE_V2_STATUS: EducationV2P1ACycleV2SourceStatus = "PUBLISHED";
 /** Database PUBLISHED rows never substitute for this explicit release decision. */
@@ -122,6 +122,7 @@ function question(
   explanation: string,
   hint: string,
   difficulty: number,
+  skillCode?: string,
 ): ProgramQuestion {
   return {
     key,
@@ -131,6 +132,7 @@ function question(
     explanation,
     hint,
     difficulty,
+    ...(skillCode ? { skillCode } : {}),
   };
 }
 
@@ -380,10 +382,10 @@ const exercises: ProgramExercise[] = [
         "p1a-v2-evidence-practice-2",
         "Bir bilginin metin kanıtı sayılabilmesi için ne gerekir?",
         [
-          ["a", "Okuyucunun kendi deneyimiyle de uyumlu olması"],
+          ["a", "Okuyucunun deneyimiyle çelişmemesi"],
           ["b", "Metindeki düşünceyi desteklemesi"],
-          ["c", "Diğer seçeneklerden daha ayrıntılı ve uzun yazılması"],
-          ["d", "Metinde geçen herhangi bir kelimeyle bağlantı kurması"],
+          ["c", "Metinde açıkça yer alması"],
+          ["d", "Okuyucunun önceden bilmesi"],
         ],
         "b",
         "Kanıt, yalnızca metinde geçmekle kalmaz; iddianın anlamını destekler veya açıklar.",
@@ -422,16 +424,16 @@ const exercises: ProgramExercise[] = [
     questions: [
       question(
         "p1a-v2-structure-reinforcement-1",
-        "Bir paragrafta ana düşünceyi bulduktan sonra hangi kontrol yapılmalıdır?",
+        "‘Mahalle atölyesinde eski sandalyeler onarılıyor. Kullanılabilir durumdaki parçalar yeni eşyalara ekleniyor; böylece atölyeye getirilen birçok eşya yeniden değerlendiriliyor.’ Bu metnin ana düşüncesi hangisidir?",
         [
-          ["b", "Metindeki bütün ayrıntıları yok saymak"],
-          ["c", "Kendi fikrini ana düşünce yerine koymak"],
-          ["d", "Yalnızca ilk cümledeki ayrıntıyı tekrar etmek"],
-          ["a", "Destekleyici ayrıntıları metinde bulmak"],
+          ["b", "Atölyede yalnızca sandalye boyanması"],
+          ["c", "Yeni eşyaların hangi gün üretildiği"],
+          ["d", "Mahalledeki bütün eşyaların atölyeye getirilmesi"],
+          ["a", "Eski eşyaların onarılıp yeniden kullanılması"],
         ],
         "a",
-        "Ana düşünce, metindeki destekleyici ayrıntılarla sınanmalıdır.",
-        "Ana düşünceyi metnin hangi bilgileri taşıyor?",
+        "Onarım ve kullanılabilir parçaların yeni eşyalara eklenmesi, atölyenin eski eşyaları yeniden değerlendirdiğini gösteriyor.",
+        "İki cümledeki işleri birlikte açıklayan düşünceyi seç.",
         3,
       ),
       question(
@@ -439,9 +441,9 @@ const exercises: ProgramExercise[] = [
         "‘Okul bahçelerinde geri dönüşüm çalışmaları’ ifadesi tek başına hangi tür bilgidir?",
         [
           ["a", "Metnin konusu"],
-          ["b", "Ana düşünceyi destekleyen sonuç"],
-          ["c", "Yazarın vardığı çıkarım"],
-          ["d", "İki bilgi arasındaki neden-sonuç ilişkisi"],
+          ["b", "Metnin ana düşüncesi"],
+          ["c", "Yazarın görüşü"],
+          ["d", "Cümleler arası bağ"],
         ],
         "a",
         "Bu ifade yalnızca metnin ne hakkında olduğunu söyler; yazarın bu konuda ne söylediğini tamamlamaz.",
@@ -508,16 +510,16 @@ const exercises: ProgramExercise[] = [
       ),
       question(
         "p1a-v2-relations-study-3",
-        "Bir metindeki ilişkiyi bulurken ilk olarak ne yapılmalıdır?",
+        "‘İlk afişte etkinliğin saati büyük yazılmıştı. İkinci afişte ise saat daha küçük, yer bilgisi daha belirgindi.’ İki afiş arasındaki farkı kuran ilişkiyi gösteren seçenek hangisidir?",
         [
-          ["a", "İki bilgiyi ayrı ayrı bulmak"],
-          ["b", "Yalnızca bağlaç kelimesini ezberlemek"],
-          ["c", "Metnin son cümlesini cevap saymak"],
-          ["d", "Metinde bulunmayan bir neden eklemek"],
+          ["a", "İki afişte öne çıkan bilgilerin karşılaştırılması"],
+          ["b", "İlk afişin hazırlanmasının ikinci afişe neden olması"],
+          ["c", "Afişlerin yalnızca hazırlanma sırasının verilmesi"],
+          ["d", "Afişlerdeki bilgilerin aynı olduğunun söylenmesi"],
         ],
         "a",
-        "İlişkiyi anlamak için önce iki tarafın hangi bilgileri bağladığını görmek gerekir.",
-        "İlişkinin iki tarafında hangi bilgiler bulunuyor?",
+        "Metin, iki afişte öne çıkarılan bilgileri yan yana vererek özelliklerini karşılaştırıyor.",
+        "Saat ve yer bilgisinin iki afişte nasıl sunulduğunu karşılaştır.",
         3,
       ),
     ],
@@ -554,10 +556,10 @@ const exercises: ProgramExercise[] = [
         "p1a-v2-transfer-practice-2",
         "Aynı metinde bilgi panolarının eklenmesi neyi destekler?",
         [
-          ["a", "Değirmenin bulunduğu yerden hemen başka bir kasabaya taşınmasını"],
+          ["a", "Değirmenin işleyişini tek başına kavramayı"],
           ["b", "İşleyişi ve yerel öyküleri birlikte anlamayı"],
-          ["c", "Kasabada yaşayan insanların ve ziyaretçilerin sayısının artmasını"],
-          ["d", "Değirmenin onarıldığı hâlde yeniden çalıştırılmamasını"],
+          ["c", "Kasabanın ulaşım ağı hakkında bilgi edinmeyi"],
+          ["d", "Ziyaretçilerin değirmeni çalıştırmayı öğrenmesini"],
         ],
         "b",
         "Panolar, değirmenin nasıl çalıştığı ile yöreye ait anlatıları ziyaretçilerin birlikte anlamasına yardım ediyor.",
@@ -596,17 +598,18 @@ const exercises: ProgramExercise[] = [
     questions: [
       question(
         "p1a-v2-relations-reinforcement-1",
-        "Metin haritasında ana düşünce ile ayrıntılar arasındaki bağ nasıl kontrol edilir?",
+        "Kulüp, ‘Etkinliğin son bölümü kısaltılmalı; katılanların çoğu bitmeden ayrılıyor.’ görüşünü savunuyor. Bu görüşü doğrudan destekleyen kayıt hangisidir?",
         [
-          ["a", "Ayrıntıların ana düşünceye katkısını göstererek"],
-          ["b", "Yalnızca ayrıntıların uzunluğunu karşılaştırarak"],
-          ["c", "Ana düşünceyi metinden bağımsız yazarak"],
-          ["d", "En çok kelime içeren ayrıntıyı seçerek"],
+          ["a", "Çıkış listelerinde çoğu katılımcının son bölümden önce ayrılması"],
+          ["b", "Toplantıların her hafta aynı sınıf ve saatte yapılması"],
+          ["c", "Afişlerde ilk bölüm başlığının daha büyük yazılması"],
+          ["d", "Dönem başında kulüp adının öğrencilerle birlikte değiştirilmesi"],
         ],
         "a",
-        "Haritadaki her kanıt, ana düşünceyle anlamlı bir bağ kurmalıdır.",
-        "Ayrıntı ana düşünceyi gerçekten açıklıyor mu?",
+        "Çıkış listesi, katılımcıların son bölümden önce ayrıldığı iddiasını doğrudan gösterir.",
+        "Ayrılma zamanını gösteren kaydı ara; mekân ya da afiş bilgisi tek başına kanıt olmaz.",
         4,
+        "RC_INFERENCE",
       ),
       question(
         "p1a-v2-relations-reinforcement-2",
@@ -682,31 +685,33 @@ const exercises: ProgramExercise[] = [
       ),
       question(
         "p1a-v2-assessment-3",
-        "‘Yağış nedeniyle açık hava etkinliği ertelendi.’ cümlesindeki ilişki hangisidir?",
+        "Bahçe kulübü, gölgelikte oturan öğrencilerin öğle saatlerinde orada daha uzun kaldığını düşündü. Aynı saatlerde yaptığı gözlemde, gölgelikte 18, açık alanda 9 öğrencinin 10 dakikadan uzun kaldığını kaydetti. Bu kanıt hangi sonucu destekler?",
         [
-          ["a", "Karşılaştırma"],
-          ["b", "Örnekleme"],
-          ["c", "Neden-sonuç"],
-          ["d", "Tanımlama"],
+          ["a", "Bu gözlem, her öğrencinin gölgelikte daha uzun kaldığını kanıtlar."],
+          ["b", "Gözlenen iki alandaki sıcaklıkların aynı olduğunu gösterir."],
+          ["c", "Gözlenen grupta gölgelikte uzun kalanlar daha fazladır."],
+          ["d", "Açık alanın günün tamamında daha az kullanıldığını gösterir."],
         ],
         "c",
-        "Yağış neden, etkinliğin ertelenmesi sonuçtur.",
-        "‘Nedeniyle’ sözcüğünün iki tarafındaki bilgileri ayır.",
+        "Gözlemde gölgelikte 18, açık alanda 9 öğrenci 10 dakikadan uzun kalmıştır. Bu sayılar yalnızca gözlenen grupta gölgelik sayısının daha yüksek olduğunu gösterir; bütün öğrenciler veya sıcaklık hakkında kesin sonuç vermez.",
+        "Sonucu gözlenen öğrencilerle sınırla; metinde ölçülmeyen bilgileri varsayma.",
         4,
+        "RC_INFERENCE",
       ),
       question(
         "p1a-v2-assessment-4",
-        "Metin dışı güçlü bir tahmin yerine kanıtlı çıkarımı seçmek için ne yapılmalıdır?",
+        "Kitap köşesinde afiş asılmadan önce haftada 12, sonraki iki hafta haftada 15 kitap ödünç alındı. Afişle aynı gün kitaplar da yenilendi. ‘Artışın tek nedeni afiştir’ iddiası hakkında hangi değerlendirme yapılabilir?",
         [
-          ["a", "Kendi deneyimini tek başına kanıt saymak"],
-          ["b", "En iddialı seçeneği gerekçesiz işaretlemek"],
-          ["c", "Yalnızca ilk kelimeye bakarak karar vermek"],
-          ["d", "Sonucu metin kanıtına bağlamak"],
+          ["a", "Zaman sırası iddiayı kanıtlar; artış afişten kaynaklanmıştır."],
+          ["b", "Kitapların yenilenmesi, artışın yalnızca bundan kaynaklandığını kanıtlar."],
+          ["c", "Haftalık sayı üç arttı; bu, afişin tek neden olduğunu gösterir."],
+          ["d", "Sayı artışı görülür; afişin tek neden olduğu bu verilerle ayrılamaz."],
         ],
         "d",
-        "Kanıtlı çıkarım, metindeki bilgilerin birlikte desteklediği sınırlı sonuca dayanır.",
-        "Seçimin metindeki hangi bilgilerden çıktığını gösterebilir misin?",
+        "Ödünç alma sayısı 12'den 15'e yükselmiştir; ancak kitapların da yenilenmesi, artışın tek nedeninin afiş olduğunu kanıtlamayı engeller.",
+        "Zaman sırasını, aynı dönemde değişen başka bir etkenle birlikte değerlendir.",
         4,
+        "RC_INFERENCE",
       ),
     ],
   },
@@ -947,6 +952,14 @@ export function validateP1ACycleV2Program(candidate: P1AProgram = program): stri
     if ((usedExercises.get(exercise.key) ?? 0) !== 1)
       errors.push(`Exercise kullanım sayısı geçersiz: ${exercise.key}`);
     for (const item of exercise.questions) {
+      if (
+        item.skillCode &&
+        !CYCLE_V2_LEARNING_OUTCOMES.some((outcome) =>
+          outcome.targetSkillCodes.some((skillCode) => skillCode === item.skillCode),
+        )
+      ) {
+        errors.push(`Soru becerisi Cycle 2 kazanımlarında yok: ${item.key} -> ${item.skillCode}`);
+      }
       const optionIds = item.options.map((optionItem) => optionItem.id);
       if (
         optionIds.length !== 4 ||

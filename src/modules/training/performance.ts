@@ -135,7 +135,6 @@ export async function loadTrainingPerformance(
         select: {
           rawScore: true,
           isCorrect: true,
-          timeSpentMs: true,
           interactionDurationMs: true,
           answerDurationMs: true,
           answeredAt: true,
@@ -167,10 +166,9 @@ export async function loadTrainingPerformance(
       status: row.status,
       attempts: attempts.map((attempt) => ({
         ...attempt,
-        // Prefer server-derived telemetry. Legacy clients may only have the
-        // older client-reported timeSpentMs value.
-        timeSpentMs:
-          attempt.answerDurationMs ?? attempt.interactionDurationMs ?? attempt.timeSpentMs,
+        // A missing validated timer stays missing; legacy client-reported
+        // timeSpentMs values are not treated as measured learning time.
+        timeSpentMs: attempt.answerDurationMs ?? attempt.interactionDurationMs,
       })),
       lastActivityAt: sessionActivityAt(row),
     });

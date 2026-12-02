@@ -12,6 +12,7 @@ import {
   validateEducationV2P1ACycleV2Manifest,
   validateP1ACycleV2Program,
 } from "../src/curriculum/education-v2-p1-a-cycle-v2-program.js";
+import { EDUCATION_V2_P1_A_PROGRAM } from "../src/curriculum/education-v2-p1-a-program.js";
 import { validateLearningCycleManifest } from "../src/curriculum/learning-cycle-manifest.js";
 import { buildEducationV2P1ALearningCycleManifest } from "../src/curriculum/learning-cycle-manifest.js";
 import {
@@ -157,31 +158,105 @@ describe("Education V2 P1-A cycle 2 authoring contract", () => {
     expect(Math.max(...values) - Math.min(...values)).toBeLessThanOrEqual(2);
   });
 
-  it("records known v2 source cues and provides a clean, separate question revision", () => {
-    const questions = EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.exercises.flatMap(
-      (exercise) => exercise.questions,
+  it("keeps Cycle 2's authored questions free from clear answer-length cues", () => {
+    const questions = EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.exercises.flatMap((exercise) =>
+      exercise.questions.map((question) => ({
+        ...question,
+        sourceQuestionId: question.key,
+        contentKey: exercise.contentKey,
+        skillCode: question.skillCode ?? exercise.skillCode,
+      })),
     );
     expect(
-      questions
-        .filter((question) => assessOptionLengthQuality(question)?.clearOutlier)
-        .map((question) => question.key),
-    ).toEqual([
-      "p1a-v2-evidence-practice-2",
-      "p1a-v2-structure-reinforcement-2",
-      "p1a-v2-transfer-practice-2",
-      "p1a-v2-assessment-4",
-    ]);
-
-    const candidate = QUESTION_BANK_VERSIONED_REVISION_CANDIDATES.find(
-      (item) => item.baseProgramVersion === 2 && item.revisionKind === "QUESTION_CONTENT",
-    )!;
-    const report = assessMultipleChoicePackageQuality(candidate.questions, {
-      minimumQuestionCount: 1,
-    });
+      questions.filter((question) => assessOptionLengthQuality(question)?.clearOutlier),
+    ).toEqual([]);
+    const report = assessMultipleChoicePackageQuality(questions, { minimumQuestionCount: 1 });
     expect(report.clearLengthOutlierCount).toBe(0);
     expect(report.correctUniqueLongestRatio).toBeLessThanOrEqual(0.5);
     expect(report.correctUniqueShortestRatio).toBeLessThanOrEqual(0.5);
-    expect(candidate.publicationApproved).toBe(false);
+  });
+
+  it("corrects the five confirmed repeated stems in the clean-install source", () => {
+    const cycle1Questions = EDUCATION_V2_P1_A_PROGRAM.exercises.flatMap(
+      (exercise) => exercise.questions,
+    );
+    const cycle2Questions = EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.exercises.flatMap(
+      (exercise) => exercise.questions,
+    );
+    const questionByKey = new Map(cycle2Questions.map((question) => [question.key, question]));
+    const oldStems = [
+      "Bir paragrafta ana düşünceyi bulduktan sonra hangi kontrol yapılmalıdır?",
+      "Bir metindeki ilişkiyi bulurken ilk olarak ne yapılmalıdır?",
+      "Metin haritasında ana düşünce ile ayrıntılar arasındaki bağ nasıl kontrol edilir?",
+      "‘Yağış nedeniyle açık hava etkinliği ertelendi.’ cümlesindeki ilişki hangisidir?",
+      "Metin dışı güçlü bir tahmin yerine kanıtlı çıkarımı seçmek için ne yapılmalıdır?",
+    ];
+    const changedKeys = [
+      "p1a-v2-structure-reinforcement-1",
+      "p1a-v2-relations-study-3",
+      "p1a-v2-relations-reinforcement-1",
+      "p1a-v2-assessment-3",
+      "p1a-v2-assessment-4",
+    ];
+    const expectedAnswers: Record<string, string> = {
+      "p1a-v2-structure-reinforcement-1": "a",
+      "p1a-v2-relations-study-3": "a",
+      "p1a-v2-relations-reinforcement-1": "a",
+      "p1a-v2-assessment-3": "c",
+      "p1a-v2-assessment-4": "d",
+    };
+    const normalize = (value: string) =>
+      value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+    for (const stem of oldStems) {
+      expect(
+        cycle1Questions.some((question) => normalize(question.prompt) === normalize(stem)),
+      ).toBe(true);
+      expect(
+        cycle2Questions.some((question) => normalize(question.prompt) === normalize(stem)),
+      ).toBe(false);
+    }
+    for (const key of changedKeys) {
+      const question = questionByKey.get(key)!;
+      expect(
+        cycle1Questions.some(
+          (priorQuestion) => normalize(priorQuestion.prompt) === normalize(question.prompt),
+        ),
+      ).toBe(false);
+      expect(question.options).toHaveLength(4);
+      expect(question.options.some((option) => option.id === expectedAnswers[key])).toBe(true);
+      expect(question.correctOptionId).toBe(expectedAnswers[key]);
+      expect(question.explanation.length).toBeGreaterThan(0);
+      expect(question.hint.length).toBeGreaterThan(0);
+    }
+    expect(questionByKey.get("p1a-v2-relations-reinforcement-1")?.skillCode).toBe("RC_INFERENCE");
+    expect(questionByKey.get("p1a-v2-assessment-3")?.skillCode).toBe("RC_INFERENCE");
+    expect(questionByKey.get("p1a-v2-assessment-4")?.skillCode).toBe("RC_INFERENCE");
+    expect(
+      QUESTION_BANK_VERSIONED_REVISION_CANDIDATES.some(
+        (candidate) => candidate.baseProgramId === EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.programId,
+      ),
+    ).toBe(false);
+  });
+
+  it("measures bounded text-evidence inference at the assessment station", () => {
+    const exercise = EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.exercises.find(
+      (item) => item.key === "p1a-v2-assessment",
+    )!;
+    const question = exercise.questions.find((item) => item.key === "p1a-v2-assessment-3")!;
+    const step = EDUCATION_V2_P1_A_CYCLE_V2_MANIFEST.steps.find(
+      (item) => item.stableKey === "assessment-v2",
+    )!;
+
+    expect(step.learningOutcomeKeys).toContain("P1A_V2_TRANSFER");
+    expect(question.skillCode).toBe("RC_INFERENCE");
+    expect(question.prompt).toContain("gölgelikte 18, açık alanda 9");
+    expect(question.prompt).toContain("Bu kanıt hangi sonucu destekler?");
+    expect(question.correctOptionId).toBe("c");
+    expect(question.options.find((option) => option.id === "c")?.text).toBe(
+      "Gözlenen grupta gölgelikte uzun kalanlar daha fazladır.",
+    );
+    expect(question.explanation).toContain("yalnızca gözlenen grupta");
+    expect(question.hint).toContain("ölçülmeyen bilgileri varsayma");
   });
 
   it("does not leave a correct option as the sole longest choice", () => {
@@ -198,7 +273,7 @@ describe("Education V2 P1-A cycle 2 authoring contract", () => {
     ).toHaveLength(0);
   });
 
-  it("keeps the cycle release tied to explicit product-owner publication", () => {
+  it("keeps corrected Cycle 2 enabled for seed and assignment after content review", () => {
     expect(EDUCATION_V2_P1_A_CYCLE_V2_STATUS).toBe("PUBLISHED");
     expect(EDUCATION_V2_P1_A_CYCLE_V2_EXPLICIT_PUBLICATION_APPROVED).toBe(true);
     expect(isEducationV2P1ACycleV2ProductionAssignmentEnabled()).toBe(true);

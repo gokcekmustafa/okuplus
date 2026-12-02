@@ -43,7 +43,6 @@ export async function aggregateSessionProgress(sessionId: string): Promise<void>
           id: true,
           isCorrect: true,
           rawScore: true,
-          timeSpentMs: true,
           interactionDurationMs: true,
           answerDurationMs: true,
           answeredAt: true,
@@ -99,7 +98,6 @@ export async function aggregateSessionProgress(sessionId: string): Promise<void>
       select: {
         isCorrect: true,
         rawScore: true,
-        timeSpentMs: true,
         interactionDurationMs: true,
         answerDurationMs: true,
         answeredAt: true,
@@ -136,11 +134,9 @@ export async function aggregateSessionProgress(sessionId: string): Promise<void>
         (attempt) =>
           typeof attempt.rawScore === "number" &&
           Number.isFinite(attempt.rawScore) &&
-          (attempt.answerDurationMs !== null ||
-            attempt.interactionDurationMs !== null ||
-            attempt.timeSpentMs !== null),
+          (attempt.answerDurationMs !== null || attempt.interactionDurationMs !== null),
       )
-      .map((a) => a.answerDurationMs ?? a.interactionDurationMs ?? a.timeSpentMs!);
+      .map((a) => a.answerDurationMs ?? a.interactionDurationMs!);
     const avgTimeMs =
       timeValues.length > 0
         ? Math.round(timeValues.reduce((sum, t) => sum + t, 0) / timeValues.length)

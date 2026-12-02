@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { unauthorizedError } from "../lib/errors.js";
 import type { AuthProvider } from "../modules/auth/index.js";
 import { resolveAccessToken } from "../modules/auth/cookies.js";
+import { setRequestRlsContext } from "../lib/rls-context.js";
 
 /**
  * Bearer token'ı doğrular ve request.tenantContext + request.authUser'ı
@@ -25,5 +26,6 @@ export function requireAuth(provider: AuthProvider) {
 
     request.authUser = session.user;
     request.tenantContext = session.tenantContext;
+    setRequestRlsContext(session.tenantContext);
   };
 }

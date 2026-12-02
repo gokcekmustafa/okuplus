@@ -39,7 +39,7 @@ import {
   type CorrectAnswer,
   type Option,
 } from "./schemas.js";
-import { validateAttemptTelemetry } from "./telemetry.js";
+import { validateAttemptTelemetry, validateClientReportedDurationMs } from "./telemetry.js";
 
 const ATTEMPT_RESULT_SELECT = {
   id: true,
@@ -970,6 +970,11 @@ export async function createAttempt(
     assessmentId: session.assessmentId,
     isTrainingVersion: isTrainingVersionConfig(session.templateVersion.config),
   });
+  const validatedTimeSpentMs = validateClientReportedDurationMs(
+    timeSpentMs,
+    session.startedAt,
+    new Date(),
+  );
 
   // 4) Attempt kaydı - transaction güvenliği
   try {
@@ -1069,7 +1074,7 @@ export async function createAttempt(
           answer: answer as Prisma.InputJsonValue,
           isCorrect,
           rawScore,
-          timeSpentMs: timeSpentMs ?? null,
+          timeSpentMs: validatedTimeSpentMs,
           responseOrder,
           feedback: (finalWrongFeedback ?? null) as
             Prisma.InputJsonValue | Prisma.NullableJsonNullValueInput,

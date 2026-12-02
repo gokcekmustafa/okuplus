@@ -52,6 +52,7 @@ type GuestRateLimiter = ReturnType<typeof createGuestRateLimiter>;
 
 const CONTENT_VERSION_SELECT = {
   id: true,
+  contentId: true,
   title: true,
   body: true,
   status: true,
@@ -258,6 +259,30 @@ async function loadPublishedCandidateRows(tx: GuestTransaction): Promise<Questio
   const byId = new Map(rows.map((row) => [row.id, row]));
   for (const candidate of GUEST_DIAGNOSTIC_CANDIDATES) {
     validateQuestionVersion(byId.get(candidate.questionVersionId), candidate);
+  }
+
+  const candidateRows = GUEST_DIAGNOSTIC_CANDIDATES.map((candidate) =>
+    byId.get(candidate.questionVersionId)!,
+  );
+  const normalizeText = (value: string) =>
+    value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+  const prompts = new Set(candidateRows.map((row) => normalizeText(row.prompt)));
+  const contentVersionIds = new Set(candidateRows.map((row) => row.contentVersion!.id));
+  const contentIds = new Set(candidateRows.map((row) => row.contentVersion!.contentId));
+  const passages = new Set(
+    candidateRows.map((row) =>
+      normalizeText((row.contentVersion ?? row.question.content.currentVersion)!.body),
+    ),
+  );
+  if (
+    prompts.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT ||
+    contentVersionIds.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT ||
+    contentIds.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT ||
+    passages.size !== GUEST_DIAGNOSTIC_QUESTION_COUNT
+  ) {
+    throw serviceUnavailableError(
+      "Guest Diagnostic her adımda farklı bir soru ve metin kullanmalı",
+    );
   }
 
   const sourceTemplateVersionIds = [

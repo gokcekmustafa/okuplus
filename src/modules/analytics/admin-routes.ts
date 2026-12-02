@@ -9,11 +9,16 @@ import { resolveOrganizationScope } from "../organization-admin/policy.js";
 import {
   getAnalyticsOverview,
   getAnalyticsStudentDetail,
+  listAnalyticsStudentQuestions,
   listAnalyticsStudents,
   normalizeAnalyticsRange,
   type AnalyticsScope,
 } from "./service.js";
-import { analyticsListQuerySchema, analyticsRangeSchema } from "./schemas.js";
+import {
+  analyticsListQuerySchema,
+  analyticsQuestionQuerySchema,
+  analyticsRangeSchema,
+} from "./schemas.js";
 
 function actor(request: FastifyRequest): OrganizationActorInput {
   return {
@@ -78,5 +83,20 @@ export async function analyticsAdminRoutes(
   app.get("/admin/analytics/students/:studentId", { preHandler }, async (request) => {
     const range = readRange(request.query);
     return ok(await getAnalyticsStudentDetail(await scope(request), readStudentId(request), range));
+  });
+
+  app.get("/admin/analytics/students/:studentId/questions", { preHandler }, async (request) => {
+    const query = analyticsQuestionQuerySchema.parse(request.query);
+    const range = readRange(query);
+    return ok(
+      await listAnalyticsStudentQuestions(
+        await scope(request),
+        readStudentId(request),
+        range,
+        query.page,
+        query.pageSize,
+        { skillCode: query.skillCode, source: query.source, result: query.result },
+      ),
+    );
   });
 }

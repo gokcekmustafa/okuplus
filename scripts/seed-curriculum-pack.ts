@@ -63,6 +63,7 @@ type ContentItem = (typeof FIRST_REAL_CURRICULUM_PACK.contents)[number];
 type PlannedQuestion = {
   question: ContentItem["questions"][number];
   position: number;
+  skillId: string;
   questionId: string;
   questionVersionId: string;
 };
@@ -249,12 +250,22 @@ function buildPlans(
     const contentVersionId = stableId("content-version", item.slug, "v1");
     const templateId = stableId("template", item.slug);
     const templateVersionId = stableId("template-version", item.slug, "v1");
-    const questions = item.questions.map((question, position) => ({
-      question,
-      position,
-      questionId: stableId("question", item.slug, String(position + 1)),
-      questionVersionId: stableId("question-version", item.slug, `${position + 1}-v1`),
-    }));
+    const questions = item.questions.map((question, position) => {
+      const questionSkillCode = question.skillCode ?? skill.code;
+      const questionSkill = skillByCode.get(questionSkillCode);
+      if (!questionSkill) {
+        fail(
+          `soru becerisi için mevcut skill bulunamadı: ${item.slug}#${position + 1} -> ${questionSkillCode}`,
+        );
+      }
+      return {
+        question,
+        position,
+        skillId: questionSkill.id,
+        questionId: stableId("question", item.slug, String(position + 1)),
+        questionVersionId: stableId("question-version", item.slug, `${position + 1}-v1`),
+      };
+    });
     const templateConfig = asJson({
       packId: PACK_ID,
       stableIdentity: { contentId, contentVersionId, templateId, templateVersionId },
@@ -573,7 +584,7 @@ async function inspectExisting(client: PrismaClient, plans: Plan[]): Promise<Ins
         (question.contentId !== plan.contentId ||
           question.position !== plannedQuestion.position ||
           question.type !== plannedQuestion.question.type ||
-          question.skillId !== plan.skill.id ||
+          question.skillId !== plannedQuestion.skillId ||
           question.status !== "PUBLISHED")
       ) {
         addConflict(conflicts, `question identity/content mismatch: ${plannedQuestion.questionId}`);
@@ -696,7 +707,7 @@ async function createPack(
           contentId: content.id,
           position: plannedQuestion.position,
           type: plannedQuestion.question.type,
-          skillId: plan.skill.id,
+          skillId: plannedQuestion.skillId,
           status: "DRAFT",
         },
         select: { id: true },
@@ -722,6 +733,7 @@ async function createPack(
             },
             objective: plan.item.objective,
             primarySkillRole: plan.item.trackId,
+            measuredSkillCode: plannedQuestion.question.skillCode ?? plan.skill.code,
             cognitiveDemand: plannedQuestion.question.cognitiveDemand,
             sourceRefs: plan.item.sourceIds,
             editorialStatus: FIRST_REAL_CURRICULUM_PACK.editorialStatus,

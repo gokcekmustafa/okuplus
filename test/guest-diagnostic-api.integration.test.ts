@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
 
@@ -10,8 +10,19 @@ import {
   GUEST_NATIVE_TRANSPORT_HEADER,
   GUEST_NATIVE_TRANSPORT_VALUE,
 } from "../src/modules/guest-diagnostic/cookies.js";
-import { GUEST_DIAGNOSTIC_CONFIG_KEY } from "../src/modules/guest-diagnostic/definition.js";
+import {
+  GUEST_DIAGNOSTIC_CONFIG_KEY,
+  GUEST_DIAGNOSTIC_DEFINITION_VERSION,
+} from "../src/modules/guest-diagnostic/definition.js";
 import { loadEnv } from "../src/config/env.js";
+
+vi.mock("../src/modules/guest-diagnostic/rate-limit.js", () => ({
+  createGuestRateLimiter: () => ({
+    limit: async () => ({ allowed: true, limit: 100, remaining: 99, resetAt: Date.now() + 60_000 }),
+  }),
+  guestRateLimitIdentifier: (_secret: string, ...parts: string[]) =>
+    `integration:${parts.join(":")}`,
+}));
 
 const integrationEnabled = process.env.GUEST_API_INTEGRATION === "true";
 const integrationDescribe = integrationEnabled ? describe : describe.skip;
@@ -181,6 +192,70 @@ integrationDescribe("Guest Diagnostic V1 API integration", () => {
     expect(cookiesA[GUEST_COOKIE_NAME]).toBeTruthy();
     expect(cookiesA[GUEST_CSRF_COOKIE_NAME]).toBeTruthy();
     expect(stored.tokenHash).not.toBe(cookiesA[GUEST_COOKIE_NAME]);
+  });
+
+  it("binds new sessions to eight distinct passages and resumes the same stored item versions", async () => {
+    const stored = await admin.guestDiagnosticSession.findUniqueOrThrow({
+      where: { id: sessionA },
+      select: {
+        definitionVersion: true,
+        items: {
+          orderBy: { position: "asc" },
+          select: {
+            position: true,
+            skillCode: true,
+            questionVersionId: true,
+            questionVersion: {
+              select: {
+                prompt: true,
+                contentVersionId: true,
+                question: {
+                  select: { skill: { select: { code: true } } },
+                },
+                contentVersion: {
+                  select: { contentId: true, body: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(stored.definitionVersion).toBe(GUEST_DIAGNOSTIC_DEFINITION_VERSION);
+    expect(stored.items).toHaveLength(8);
+    const normalize = (value: string) =>
+      value.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
+    expect(new Set(stored.items.map((item) => item.questionVersionId)).size).toBe(8);
+    expect(
+      new Set(stored.items.map((item) => item.questionVersion.contentVersion?.contentId)).size,
+    ).toBe(8);
+    expect(new Set(stored.items.map((item) => normalize(item.questionVersion.prompt))).size).toBe(
+      8,
+    );
+    expect(
+      new Set(
+        stored.items.map((item) => normalize(item.questionVersion.contentVersion?.body ?? "")),
+      ).size,
+    ).toBe(8);
+    const sixthItem = stored.items.find((item) => item.position === 6);
+    expect(sixthItem?.skillCode).toBe("RC_INFERENCE");
+    expect(sixthItem?.questionVersion.question.skill?.code).toBe("RC_INFERENCE");
+
+    const resumed = await app.inject({
+      method: "POST",
+      url: "/guest/diagnostics",
+      headers: { origin: ORIGIN, cookie: cookieHeader(cookiesA) },
+    });
+    expect(resumed.statusCode).toBe(200);
+    expect(data(resumed).sessionId).toBe(sessionA);
+    const afterResume = await admin.guestDiagnosticItem.findMany({
+      where: { sessionId: sessionA },
+      orderBy: { position: "asc" },
+      select: { position: true, questionVersionId: true },
+    });
+    expect(afterResume.map((item) => item.questionVersionId)).toEqual(
+      stored.items.map((item) => item.questionVersionId),
+    );
   });
 
   it("allows the owner to read questions and rejects another session", async () => {

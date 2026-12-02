@@ -49,6 +49,7 @@ describe("student progress", () => {
 
     // Cleanup — disable triggers, then ORM deletes in same transaction
     await prisma.studentProgress.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
+    await prisma.studentProfile.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
     await prisma.attempt.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
     await prisma.exerciseSession.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
     await prisma.enrollment.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
@@ -131,6 +132,13 @@ describe("student progress", () => {
         { userId: STUDENT_A_ID, tenantId: TENANT_A, role: "STUDENT", status: "ACTIVE" },
         { userId: STUDENT_B_ID, tenantId: TENANT_A, role: "STUDENT", status: "ACTIVE" },
         { userId: STUDENT_CROSS_ID, tenantId: TENANT_B, role: "STUDENT", status: "ACTIVE" },
+      ],
+    });
+    await prisma.studentProfile.createMany({
+      data: [
+        { studentId: STUDENT_A_ID, tenantId: TENANT_A },
+        { studentId: STUDENT_B_ID, tenantId: TENANT_A },
+        { studentId: STUDENT_CROSS_ID, tenantId: TENANT_B },
       ],
     });
 
@@ -323,6 +331,7 @@ describe("student progress", () => {
     await prisma.pointEvent.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
     await prisma.studentStreak.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
     await prisma.studentProgress.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
+    await prisma.studentProfile.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
     await prisma.attempt.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
     await prisma.exerciseSession.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
     await prisma.enrollment.deleteMany({ where: { tenantId: { in: TENANT_IDS } } });
@@ -416,6 +425,29 @@ describe("student progress", () => {
     return res;
   }
 
+  async function createStudentAttempt(
+    sessionId: string,
+    questionVersionId: string,
+    answer: unknown,
+  ) {
+    const res = await app.inject({
+      method: "POST",
+      url: `/student/questions/${questionVersionId}/attempts`,
+      headers: await studentAHeaders(),
+      payload: {
+        sessionId,
+        answer,
+        clientAttemptId: `student-test-${Date.now()}-${Math.random()}`,
+      },
+    });
+    if (res.statusCode !== 200) {
+      throw new Error(
+        `createStudentAttempt failed (${res.statusCode}): ${JSON.stringify(res.json())}`,
+      );
+    }
+    return res;
+  }
+
   async function completeSession(sessionId: string) {
     const res = await app.inject({
       method: "POST",
@@ -472,7 +504,7 @@ describe("student progress", () => {
     expect(skillA.attemptCount).toBe(2);
     expect(skillA.correctCount).toBe(2);
     expect(skillA.accuracy).toBe(1);
-    expect(skillA.avgTimeMs).toBe(4000);
+    expect(skillA.avgTimeMs).toBeNull();
 
     expect(skillB).toBeDefined();
     expect(skillB.sessionCount).toBe(1);
@@ -481,6 +513,104 @@ describe("student progress", () => {
     expect(skillB.accuracy).toBeNull();
     // Unscored attempts (rawScore null) are excluded from measured timing.
     expect(skillB.avgTimeMs).toBeNull();
+
+    const questionHistory = await app.inject({
+      method: "GET",
+      url: "/student/progress/questions?page=1&pageSize=10",
+      headers,
+    });
+    expect(questionHistory.statusCode).toBe(200);
+    expect(questionHistory.json().data).toMatchObject({
+      totalAttempts: 3,
+      uniqueQuestionCount: 3,
+      firstAttempt: { correct: 2, scored: 2, accuracy: 1 },
+    });
+    expect(
+      questionHistory.json().data.items.map((item: { sessionId: string }) => item.sessionId),
+    ).toEqual([sessionId, sessionId, sessionId]);
+    expect(
+      questionHistory
+        .json()
+        .data.items.find(
+          (item: { questionVersionId: string }) => item.questionVersionId === QUESTION_V3,
+        ).answer,
+    ).toBe("open answer");
+
+    const adminHistory = await app.inject({
+      method: "GET",
+      url: `/admin/analytics/students/${STUDENT_A_ID}/questions?page=1&pageSize=10`,
+      headers: {
+        authorization: `Bearer ${await login(SUPER_ADMIN_EMAIL)}`,
+      },
+    });
+    expect(adminHistory.statusCode).toBe(200);
+    expect(adminHistory.json().data).toMatchObject({
+      totalAttempts: 3,
+      uniqueQuestionCount: 3,
+      firstAttempt: { correct: 2, scored: 2, accuracy: 100 },
+    });
+    expect(adminHistory.json().data.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          questionVersionId: QUESTION_V1,
+          questionVersion: expect.objectContaining({ correctAnswer: expect.anything() }),
+        }),
+      ]),
+    );
+
+    const studentAdminHistory = await app.inject({
+      method: "GET",
+      url: `/admin/analytics/students/${STUDENT_A_ID}/questions`,
+      headers,
+    });
+    expect(studentAdminHistory.statusCode).toBe(403);
+  });
+
+  it("question history separates retries from distinct answered questions", async () => {
+    const headers = await studentAHeaders();
+    const before = await app.inject({
+      method: "GET",
+      url: "/student/progress/questions?result=CORRECT&pageSize=50",
+      headers,
+    });
+    const uniqueBefore = before.json().data.uniqueQuestionCount as number;
+    const sessionId = await createSession(STUDENT_A_ID, TENANT_A);
+    const first = await createStudentAttempt(sessionId, QUESTION_V1, ["opt2"]);
+    await prisma.attempt.create({
+      data: {
+        tenantId: TENANT_A,
+        sessionId,
+        questionVersionId: QUESTION_V1,
+        questionId: QUESTION_1,
+        clientAttemptId: `retry-fixture-${Date.now()}-${Math.random()}`,
+        answer: ["opt1"],
+        isCorrect: true,
+        rawScore: 1,
+        responseOrder: 2,
+        retryCount: 1,
+        firstAttemptCorrect: false,
+        finalResult: true,
+      },
+      select: { id: true, responseOrder: true, isCorrect: true, firstAttemptCorrect: true },
+    });
+    const response = await app.inject({
+      method: "GET",
+      url: "/student/progress/questions?result=CORRECT&pageSize=10",
+      headers,
+    });
+    expect(response.statusCode).toBe(200);
+    const data = response.json().data;
+    expect(data.totalAttempts).toBeGreaterThanOrEqual(1);
+    expect(data.items.some((item: { responseOrder: number }) => item.responseOrder === 2)).toBe(
+      true,
+    );
+    expect(
+      data.items.find(
+        (item: { questionVersionId: string }) => item.questionVersionId === QUESTION_V1,
+      ),
+    ).toMatchObject({ responseOrder: 2, firstAttemptCorrect: false, isCorrect: true });
+    expect(first.json().data.isCorrect).toBe(false);
+    expect(data.uniqueQuestionCount).toBe(uniqueBefore + 1);
   });
 
   it("accuracy: correctCount / scored attempts", async () => {
@@ -503,7 +633,7 @@ describe("student progress", () => {
     expect(skillA.accuracy).toBeCloseTo(0.75, 2);
   });
 
-  it("avgTimeMs: NULL timeSpentMs excluded", async () => {
+  it("does not treat unvalidated client-reported timeSpentMs as measured time", async () => {
     const sessionId = await createSession(STUDENT_A_ID, TENANT_A);
     // Q1 with time
     await createAttempt(sessionId, QUESTION_V1, ["opt1"], 1000);
@@ -518,17 +648,15 @@ describe("student progress", () => {
     const body = res.json();
     const skillA = body.data.items.find((i: { skillId: string }) => i.skillId === SKILL_A);
     expect(skillA).toBeDefined();
-    // Recomputational aggregation: avgTimeMs is cumulative across all sessions for this student+skill+period
-    // All SKILL_A attempts with timeSpentMs: 5000+3000+2000+2000+1000 = 13000 / 5 = 2600
-    expect(skillA.avgTimeMs).toBe(2600);
+    // No server-validated exposure/answer timestamps were sent; client values are not presented as measured time.
+    expect(skillA.avgTimeMs).toBeNull();
 
-    // Verify NULL exclusion: Q2 had no timeSpentMs but Q1 from this session had 1000
-    // If NULLs were NOT excluded, the average would be different
+    // All source client durations are rejected when they exceed server elapsed session time.
     const dbRecord = await prisma.studentProgress.findFirst({
       where: { tenantId: TENANT_A, studentId: STUDENT_A_ID, skillId: SKILL_A },
     });
     expect(dbRecord).not.toBeNull();
-    expect(dbRecord!.avgTimeMs).toBe(2600);
+    expect(dbRecord!.avgTimeMs).toBeNull();
   });
 
   it("sessionCount increments per session", async () => {

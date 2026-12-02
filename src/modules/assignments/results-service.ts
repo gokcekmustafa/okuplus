@@ -27,7 +27,7 @@ export interface AssignmentSessionResult {
   blank: number;
   pending: number;
   percentage: number | null;
-  timeSpentMs: number;
+  timeSpentMs: number | null;
   startedAt: Date;
   completedAt: Date | null;
   skills: AssignmentSkillResult[];
@@ -100,7 +100,6 @@ export const SESSION_RESULT_SELECT = {
   status: true,
   startedAt: true,
   completedAt: true,
-  timeSpentMs: true,
   createdAt: true,
   templateVersion: {
     select: {
@@ -125,7 +124,8 @@ export const SESSION_RESULT_SELECT = {
     select: {
       questionVersionId: true,
       isCorrect: true,
-      timeSpentMs: true,
+      interactionDurationMs: true,
+      answerDurationMs: true,
       responseOrder: true,
       createdAt: true,
     },
@@ -157,13 +157,18 @@ export function buildSessionResult(session: SessionResultRow): AssignmentSession
   let correct = 0;
   let wrong = 0;
   let pending = 0;
-  let attemptDuration = 0;
   for (const attempt of attempts.values()) {
     if (attempt.isCorrect === true) correct += 1;
     else if (attempt.isCorrect === false) wrong += 1;
     else pending += 1;
   }
-  for (const attempt of session.attempts) attemptDuration += attempt.timeSpentMs ?? 0;
+  const attemptDurations = session.attempts.map(
+    (attempt) => attempt.answerDurationMs ?? attempt.interactionDurationMs,
+  );
+  const measuredSessionDuration =
+    attemptDurations.length > 0 && attemptDurations.every((value) => value !== null)
+      ? attemptDurations.reduce<number>((total, value) => total + (value ?? 0), 0)
+      : null;
   const totalQuestions = questions.length;
   const blank = Math.max(0, totalQuestions - attempts.size);
   const percentage = totalQuestions > 0 ? roundPercentage((correct / totalQuestions) * 100) : null;
@@ -200,7 +205,7 @@ export function buildSessionResult(session: SessionResultRow): AssignmentSession
     blank,
     pending,
     percentage,
-    timeSpentMs: session.timeSpentMs ?? attemptDuration,
+    timeSpentMs: measuredSessionDuration,
     startedAt: session.startedAt,
     completedAt: session.completedAt,
     skills: [...skillMap.entries()].map(([code, value]) => ({

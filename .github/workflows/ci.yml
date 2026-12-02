@@ -122,6 +122,7 @@ jobs:
           GRANT SELECT ON "ExerciseTemplateVersionContent" TO oku_guest_app;
           GRANT SELECT ON "ExerciseTemplateVersionQuestion" TO oku_guest_app;
           GRANT SELECT ON "Skill" TO oku_guest_app;
+          GRANT EXECUTE ON FUNCTION public.app_rls_can_read_content(text, text) TO oku_guest_app;
           -- CI-only grant to exercise the definer function with a role that
           -- intentionally has no SELECT privilege on _prisma_migrations.
           GRANT EXECUTE ON FUNCTION public.readiness_has_incomplete_migrations() TO oku_guest_app;

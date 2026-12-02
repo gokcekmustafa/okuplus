@@ -17,12 +17,6 @@ import {
   p1BCDTemplateVersionId,
 } from "./education-v2-p1-bcd-program.js";
 import {
-  EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM,
-  p1ACycleV2Id,
-  p1ACycleV2QuestionVersionId,
-  p1ACycleV2TemplateVersionId,
-} from "./education-v2-p1-a-cycle-v2-program.js";
-import {
   EDUCATION_V2_P1_A_CYCLE_3_PROGRAM,
   EDUCATION_V2_P1_A_CYCLE_3_RAIN_GARDEN_REVISION_V4,
   p1ACycle3Id,
@@ -51,6 +45,7 @@ export type QuestionBankRevisionCandidate = {
     questionVersionId: string;
     answerKeyChanged: boolean;
     answerKeyCorrectionReason?: string;
+    sourceNote: string;
     question: ProgramQuestion;
   }>;
   templateVersions: Array<{
@@ -163,6 +158,8 @@ function buildCandidate(args: {
           ),
           answerKeyChanged: question.correctOptionId !== sourceQuestion.correctOptionId,
           answerKeyCorrectionReason: args.answerKeyCorrectionReasons?.[question.key],
+          sourceNote:
+            "Özgün OkuPratik soru metni; senaryolar ve sayılar soru için kurgulanmıştır, dış kaynak veya alıntı kullanılmamıştır.",
           question,
         });
       }
@@ -198,42 +195,6 @@ function buildCandidate(args: {
   };
 }
 
-const cycle2Patches: Record<string, QuestionPatch> = {
-  "p1a-v2-evidence-practice-2": {
-    options: [
-      { id: "a", text: "Okuyucunun deneyimiyle çelişmemesi", position: 1 },
-      { id: "b", text: "Metindeki düşünceyi desteklemesi", position: 2 },
-      { id: "c", text: "Metinde açıkça yer alması", position: 3 },
-      { id: "d", text: "Okuyucunun önceden bilmesi", position: 4 },
-    ],
-  },
-  "p1a-v2-structure-reinforcement-2": {
-    options: [
-      { id: "a", text: "Metnin konusu", position: 1 },
-      { id: "b", text: "Metnin ana düşüncesi", position: 2 },
-      { id: "c", text: "Yazarın görüşü", position: 3 },
-      { id: "d", text: "Cümleler arası bağ", position: 4 },
-    ],
-  },
-  "p1a-v2-transfer-practice-2": {
-    options: [
-      { id: "a", text: "Değirmenin işleyişini tek başına kavramayı", position: 1 },
-      { id: "b", text: "İşleyişi ve yerel öyküleri birlikte anlamayı", position: 2 },
-      { id: "c", text: "Kasabanın ulaşım ağı hakkında bilgi edinmeyi", position: 3 },
-      { id: "d", text: "Ziyaretçilerin değirmeni çalıştırmayı öğrenmesini", position: 4 },
-    ],
-  },
-  "p1a-v2-assessment-4": {
-    options: [
-      { id: "a", text: "Kişisel örneğe dayanarak açıklamak", position: 1 },
-      { id: "b", text: "İlk cümleye bakıp karar vermek", position: 2 },
-      { id: "c", text: "Dikkat çeken ifadeyi seçmek", position: 3 },
-      { id: "d", text: "Sonucu metin kanıtına bağlamak", position: 4 },
-    ],
-  },
-};
-
-const cycle2 = EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM;
 const cycle3 = EDUCATION_V2_P1_A_CYCLE_3_PROGRAM;
 const rainGarden = EDUCATION_V2_P1_A_CYCLE_3_RAIN_GARDEN_REVISION_V4;
 const rainGardenPatches = Object.fromEntries(
@@ -1062,21 +1023,6 @@ export const QUESTION_BANK_VERSIONED_REVISION_CANDIDATES: readonly QuestionBankR
           p1BCDId(program, "templateVersion", `${exerciseKey}-v${version}`),
       }),
     ),
-    buildCandidate({
-      key: `${cycle2.programId}:question-balance-v3`,
-      programId: cycle2.programId,
-      programVersion: 2,
-      revisionVersion: 3,
-      exercises: cycle2.exercises,
-      contents: cycle2.content,
-      patches: cycle2Patches,
-      questionVersionId: p1ACycleV2QuestionVersionId,
-      templateVersionId: p1ACycleV2TemplateVersionId,
-      nextQuestionVersionId: (exerciseKey, questionKey, version) =>
-        p1ACycleV2Id("questionVersion", `${exerciseKey}-${questionKey}-v${version}`),
-      nextTemplateVersionId: (exerciseKey, version) =>
-        p1ACycleV2Id("templateVersion", `${exerciseKey}-v${version}`),
-    }),
     buildCandidate({
       key: `${cycle3.programId}:question-balance-v4`,
       programId: cycle3.programId,

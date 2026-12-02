@@ -4110,7 +4110,8 @@ dialog::backdrop {
     overscroll-behavior-y: contain;
   }
 
-  .app.superadmin-shell :is(.nav-item, .btn, .user-menu-toggle, .user-segment-tab, .user-list-state-tab) {
+  .app.superadmin-shell
+    :is(.nav-item, .btn, .user-menu-toggle, .user-segment-tab, .user-list-state-tab) {
     min-height: 44px;
   }
 

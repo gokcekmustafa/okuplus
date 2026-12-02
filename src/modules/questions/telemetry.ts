@@ -42,6 +42,25 @@ function duration(now: Date, start: Date | null): number | null {
   return value;
 }
 
+export function validateClientReportedDurationMs(
+  value: number | undefined,
+  sessionStartedAt: Date,
+  now = new Date(),
+): number | null {
+  if (value === undefined) return null;
+  const elapsedSinceSessionStart = now.getTime() - sessionStartedAt.getTime();
+  if (
+    !Number.isSafeInteger(value) ||
+    value < 0 ||
+    value > MAX_MEASUREMENT_MS ||
+    elapsedSinceSessionStart < 0 ||
+    value > elapsedSinceSessionStart
+  ) {
+    return null;
+  }
+  return value;
+}
+
 export function validateAttemptTelemetry(
   input: AttemptTelemetryInput,
   sessionStartedAt: Date,

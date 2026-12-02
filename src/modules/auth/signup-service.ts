@@ -1,10 +1,12 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { conflictError } from "../../lib/errors.js";
+import { setTransactionRlsContext } from "../../lib/rls-context.js";
 import {
   provisionPersonalContextInTransaction,
   type PersonalContext,
 } from "../tenant/personal-service.js";
+import { createAuthUser } from "./database.js";
 import { ScryptPasswordHasher } from "./password.js";
 import type { SignupInput } from "./schemas.js";
 
@@ -24,19 +26,15 @@ export async function signupPersonalAccount(input: SignupInput): Promise<SignupR
 
   try {
     return await prisma.$transaction(async (tx) => {
-      const user = await tx.user.create({
-        data: {
-          email: input.email,
-          passwordHash,
-          displayName: input.displayName,
-          ...(input.phone !== undefined ? { phone: input.phone } : {}),
-          status: "ACTIVE",
-        },
-        select: { id: true },
+      const userId = await createAuthUser(tx, {
+        email: input.email,
+        passwordHash,
+        displayName: input.displayName,
+        phone: input.phone,
       });
-
-      const personalContext = await provisionPersonalContextInTransaction(tx, user.id);
-      return { userId: user.id, personalContext };
+      await setTransactionRlsContext(tx, { userId, tenantId: null, platformRole: null });
+      const personalContext = await provisionPersonalContextInTransaction(tx, userId);
+      return { userId, personalContext };
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {

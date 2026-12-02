@@ -1,6 +1,7 @@
 import { Prisma, type AuthIdentityProvider } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { ApiError, conflictError, notFoundError } from "../../lib/errors.js";
+import { setTransactionRlsContext } from "../../lib/rls-context.js";
 import {
   PersonalContextLookupError,
   provisionPersonalContextInTransaction,
@@ -8,6 +9,8 @@ import {
 } from "../tenant/personal-service.js";
 import type { AuthProvider, AuthSession, SessionMetadata } from "./types.js";
 import type { SocialTokenVerifier, VerifiedSocialIdentity } from "./social-verifier.js";
+import { createAuthUser, findAuthIdentity, findAuthUserByEmail } from "./database.js";
+import { withTenantContext } from "../tenant/context.js";
 
 export interface SocialCredentialInput {
   idToken: string;
@@ -81,43 +84,47 @@ export class SocialAuthService {
   ): Promise<AuthSession> {
     const verified = await this.verifier.verify(provider, input.idToken, input.nonce);
 
-    const existing = await prisma.authIdentity.findUnique({
-      where: { provider_subject: { provider, subject: verified.subject } },
-    });
+    const existing = await findAuthIdentity(provider, verified.subject);
     if (existing) {
-      await prisma.$transaction(async (tx) => {
-        await tx.authIdentity.update({
-          where: { id: existing.id },
-          data: {
-            providerEmail: verified.email,
-            emailVerified: verified.emailVerified,
-            isPrivateEmail: verified.isPrivateEmail,
-            lastUsedAt: new Date(),
-          },
-        });
-        await provisionSocialLoginContext(tx, existing.userId, "existing_provider_identity");
-      });
+      await withTenantContext(
+        { userId: existing.userId, tenantId: null, platformRole: null },
+        async (tx) => {
+          await tx.authIdentity.update({
+            where: { id: existing.id },
+            data: {
+              providerEmail: verified.email,
+              emailVerified: verified.emailVerified,
+              isPrivateEmail: verified.isPrivateEmail,
+              lastUsedAt: new Date(),
+            },
+          });
+          await provisionSocialLoginContext(tx, existing.userId, "existing_provider_identity");
+        },
+      );
       return this.authProvider.startSession(existing.userId, null, metadata);
     }
 
     if (verified.email) {
-      const collision = await prisma.user.findUnique({ where: { email: verified.email } });
+      const collision = await findAuthUserByEmail(verified.email);
       if (collision) {
         if (provider === "GOOGLE" && verified.emailVerified) {
           try {
-            await prisma.$transaction(async (tx) => {
-              await provisionSocialLoginContext(tx, collision.id, "verified_email_match");
-              await tx.authIdentity.create({
-                data: {
-                  userId: collision.id,
-                  provider,
-                  subject: verified.subject,
-                  providerEmail: verified.email,
-                  emailVerified: true,
-                  isPrivateEmail: verified.isPrivateEmail,
-                },
-              });
-            });
+            await withTenantContext(
+              { userId: collision.id, tenantId: null, platformRole: null },
+              async (tx) => {
+                await provisionSocialLoginContext(tx, collision.id, "verified_email_match");
+                await tx.authIdentity.create({
+                  data: {
+                    userId: collision.id,
+                    provider,
+                    subject: verified.subject,
+                    providerEmail: verified.email,
+                    emailVerified: true,
+                    isPrivateEmail: verified.isPrivateEmail,
+                  },
+                });
+              },
+            );
             return this.authProvider.startSession(collision.id, null, metadata);
           } catch (error) {
             if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -135,19 +142,20 @@ export class SocialAuthService {
     let userId: string;
     try {
       userId = await prisma.$transaction(async (tx) => {
-        const user = await tx.user.create({
-          data: {
-            email: verified.email,
-            displayName: safeDisplayName(input, verified),
-            status: "ACTIVE",
-            emailVerifiedAt: verified.emailVerified && verified.email ? new Date() : null,
-          },
-          select: { id: true },
+        const createdUserId = await createAuthUser(tx, {
+          email: verified.email,
+          displayName: safeDisplayName(input, verified),
+          emailVerifiedAt: verified.emailVerified && verified.email ? new Date() : null,
         });
-        await provisionSocialLoginContext(tx, user.id, "new_user");
+        await setTransactionRlsContext(tx, {
+          userId: createdUserId,
+          tenantId: null,
+          platformRole: null,
+        });
+        await provisionSocialLoginContext(tx, createdUserId, "new_user");
         await tx.authIdentity.create({
           data: {
-            userId: user.id,
+            userId: createdUserId,
             provider,
             subject: verified.subject,
             providerEmail: verified.email,
@@ -155,13 +163,11 @@ export class SocialAuthService {
             isPrivateEmail: verified.isPrivateEmail,
           },
         });
-        return user.id;
+        return createdUserId;
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        const racedIdentity = await prisma.authIdentity.findUnique({
-          where: { provider_subject: { provider, subject: verified.subject } },
-        });
+        const racedIdentity = await findAuthIdentity(provider, verified.subject);
         if (racedIdentity) {
           return this.authProvider.startSession(racedIdentity.userId, null, metadata);
         }

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { validateAttemptTelemetry } from "../src/modules/questions/telemetry.js";
+import {
+  validateAttemptTelemetry,
+  validateClientReportedDurationMs,
+} from "../src/modules/questions/telemetry.js";
 
 const sessionStartedAt = new Date("2026-09-14T10:00:00.000Z");
 const now = new Date("2026-09-14T10:00:05.000Z");
@@ -79,5 +82,14 @@ describe("server-validated attempt telemetry", () => {
       answerDurationMs: null,
       finalResult: true,
     });
+  });
+
+  it("accepts a legacy duration only when it is bounded by elapsed server session time", () => {
+    expect(validateClientReportedDurationMs(4000, sessionStartedAt, now)).toBe(4000);
+    expect(validateClientReportedDurationMs(6000, sessionStartedAt, now)).toBeNull();
+    expect(validateClientReportedDurationMs(4.5, sessionStartedAt, now)).toBeNull();
+    expect(
+      validateClientReportedDurationMs(1000, new Date("2026-09-14T10:00:06.000Z"), now),
+    ).toBeNull();
   });
 });

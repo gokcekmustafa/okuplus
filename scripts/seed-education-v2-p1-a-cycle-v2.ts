@@ -17,6 +17,7 @@ import {
   EDUCATION_V2_P1_A_CYCLE_V2_ID,
   EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM,
   EDUCATION_V2_P1_A_CYCLE_V2_VERSION,
+  isEducationV2P1ACycleV2ProductionAssignmentEnabled,
   p1ACycleV2Id,
   p1ACycleV2QuestionId,
   p1ACycleV2QuestionVersionId,
@@ -67,6 +68,7 @@ type Plan = {
     versionId: string;
     question: Program["exercises"][number]["questions"][number];
     position: number;
+    skillId: string;
   }>;
 };
 type Identity = { database: string; db_user: string; host: string | null; port: number | null };
@@ -191,12 +193,22 @@ function planRecords(skills: Array<{ id: string; code: string }>): Plan[] {
       (candidate) => candidate.contentKey === content.key,
     );
     const questions = exercise
-      ? exercise.questions.map((candidate, position) => ({
-          id: p1ACycleV2QuestionId(exercise.key, candidate.key),
-          versionId: p1ACycleV2QuestionVersionId(exercise.key, candidate.key),
-          question: candidate,
-          position,
-        }))
+      ? exercise.questions.map((candidate, position) => {
+          const questionSkillCode = candidate.skillCode ?? content.skillCode;
+          const questionSkillId = skillByCode.get(questionSkillCode);
+          if (!questionSkillId) {
+            fail(
+              `soru için gerekli mevcut skill bulunamadı: ${candidate.key} -> ${questionSkillCode}`,
+            );
+          }
+          return {
+            id: p1ACycleV2QuestionId(exercise.key, candidate.key),
+            versionId: p1ACycleV2QuestionVersionId(exercise.key, candidate.key),
+            question: candidate,
+            position,
+            skillId: questionSkillId,
+          };
+        })
       : [];
     const linkedSkillIds = skillContext.skillIdsByContentKey.get(content.key) ?? [];
     const curriculumSkills = [
@@ -349,7 +361,7 @@ async function graphState(
     }),
     tx.question.findMany({
       where: { id: { in: questionIds } },
-      select: { id: true, contentId: true, status: true },
+      select: { id: true, contentId: true, skillId: true, status: true },
     }),
     tx.questionVersion.findMany({
       where: { id: { in: questionVersionIds } },
@@ -532,6 +544,7 @@ async function graphState(
           const rowVersion = questionVersionById.get(question.versionId);
           return (
             row?.contentId === plan.contentId &&
+            row.skillId === question.skillId &&
             rowVersion?.questionId === question.id &&
             rowVersion.contentVersionId === plan.contentVersionId
           );
@@ -612,7 +625,7 @@ async function createContentGraph(tx: Prisma.TransactionClient, plans: Plan[]): 
           contentId: content.id,
           position: planned.position,
           type: "MULTIPLE_CHOICE",
-          skillId: plan.skillId,
+          skillId: planned.skillId,
           status: "DRAFT",
           metadata: asJson({ programId: EDUCATION_V2_P1_A_CYCLE_V2_ID }),
         },
@@ -867,6 +880,9 @@ function summary(target: Target | null, identity: Identity | null): Record<strin
 }
 
 async function main(): Promise<void> {
+  if (!dryRun && !isEducationV2P1ACycleV2ProductionAssignmentEnabled()) {
+    fail("Cycle 2 içeriği editoryal olarak onaylanmadan seed uygulanamaz");
+  }
   const target = readTarget();
   if (!target) {
     console.log(

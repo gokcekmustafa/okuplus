@@ -195,6 +195,7 @@ async function main(): Promise<void> {
         tenantId: true,
         type: true,
         title: true,
+        difficulty: true,
         currentVersionId: true,
         status: true,
         currentVersion: { select: { id: true, contentId: true, status: true, publishedAt: true } },
@@ -293,6 +294,18 @@ async function main(): Promise<void> {
         blockers.push(`${manifestContent.slug}: explicit Level binding missing`);
       } else {
         levelCodes.add(config.levelCode);
+        const configuredLevel = levels.find((level) => level.code === config.levelCode);
+        if (!configuredLevel) {
+          blockers.push(`${manifestContent.slug}: configured Level catalog kaydında yok`);
+        } else if (
+          content.difficulty < configuredLevel.difficultyMin ||
+          content.difficulty > configuredLevel.difficultyMax
+        ) {
+          errors.push(
+            `${manifestContent.slug}: content difficulty configured Level aralığının dışında`,
+          );
+          contentEligibilityStatus = "FAIL";
+        }
       }
       const primarySkill = record(config.primarySkill, `${manifestContent.slug}.primarySkill`);
       if (typeof primarySkill.skillCode !== "string" || !primarySkill.skillCode.trim()) {
@@ -342,6 +355,10 @@ async function main(): Promise<void> {
       for (const [questionIndex, manifestQuestion] of manifestContent.questions.entries()) {
         const questionErrorStart = errors.length;
         const relation = current.questions[questionIndex];
+        const expectedQuestionSkillCode = manifestQuestion.skillCode ?? primarySkill.skillCode;
+        const expectedQuestionSkill = skills.find(
+          (skill) => skill.code === expectedQuestionSkillCode,
+        );
         const expectedQuestionId = stableId(
           "question",
           manifestContent.slug,
@@ -366,8 +383,8 @@ async function main(): Promise<void> {
         }
         if (
           !relation?.questionVersion.publishedAt ||
-          relation?.questionVersion.question.skillId !== template.skillId ||
-          relation?.questionVersion.question.skillId !== content.contentSkills[0]?.skillId
+          !expectedQuestionSkill ||
+          relation?.questionVersion.question.skillId !== expectedQuestionSkill.id
         ) {
           errors.push(
             `Question→Skill alignment mismatch: ${manifestContent.slug}/Q${questionIndex + 1}`,
@@ -454,13 +471,20 @@ async function main(): Promise<void> {
       blockers.push(`tek Level binding doğrulanamadı: ${JSON.stringify([...levelCodes])}`);
     if (skillCodes.size !== 3)
       blockers.push(`üç Skill binding doğrulanamadı: ${JSON.stringify([...skillCodes])}`);
-    blockers.push("Level→Skill doğrudan relation'ı Prisma schema'da yok; relation doğrulanamıyor");
-    blockers.push(
-      "Content üzerinde levelId yok; content-level bağı yalnızca template config metadata'sında",
-    );
-
-    const levelSkillStatus: CheckStatus = "BLOCKED";
-    const contentLevelStatus: CheckStatus = "BLOCKED";
+    // This schema intentionally binds a passage to a level via the published
+    // template config; it models skill alignment on ContentSkill, template,
+    // and each Question. Validate those real relations instead of inventing
+    // Level.skills or Content.levelId relations that do not exist.
+    const levelSkillStatus: CheckStatus = blockers.some((item) =>
+      /Skill binding|Skill bulunamadı|üç Skill/u.test(item),
+    )
+      ? "BLOCKED"
+      : "PASS";
+    const contentLevelStatus: CheckStatus = blockers.some((item) =>
+      /Level binding|Level bulunamadı|tek Level/u.test(item),
+    )
+      ? "BLOCKED"
+      : "PASS";
     const fixtureSeparationStatus: CheckStatus =
       contentEligibilityStatus === "FAIL" ? "FAIL" : "PASS";
 
@@ -478,8 +502,8 @@ async function main(): Promise<void> {
             skillCodes: [...skillCodes],
             levelCount: levelCodes.size,
             skillCount: skillCodes.size,
-            directLevelSkillRelation: "NOT_AVAILABLE_IN_SCHEMA",
-            contentLevelRelation: "NOT_AVAILABLE_IN_SCHEMA",
+            directLevelSkillRelation: "EXPLICIT_SKILL_BINDINGS_VALIDATED",
+            contentLevelRelation: "PUBLISHED_TEMPLATE_CONFIG_LEVEL_CODE",
           },
           stableIds: {
             expected: expectedIds.size,

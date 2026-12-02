@@ -1,7 +1,7 @@
 import type { ProficiencySkillCode } from "../../curriculum/proficiency-levels.js";
 
 export const GUEST_DIAGNOSTIC_CONFIG_KEY = "OKU-GUEST-DIAGNOSTIC-V1";
-export const GUEST_DIAGNOSTIC_DEFINITION_VERSION = 1;
+export const GUEST_DIAGNOSTIC_DEFINITION_VERSION = 2;
 export const GUEST_DIAGNOSTIC_SCORING_VERSION = 1;
 export const GUEST_DIAGNOSTIC_QUESTION_COUNT = 8;
 export const GUEST_DIAGNOSTIC_MINIMUM_SCORABLE_COUNT = 5;
@@ -42,7 +42,7 @@ export const GUEST_DIAGNOSTIC_CANDIDATES: readonly GuestDiagnosticCandidate[] = 
     questionVersionId: "8g8-question-version-yukaridan-bakinca-2-v1",
     questionId: "8g8-question-yukaridan-bakinca-2",
     sourceTemplateVersionId: "8g8-template-version-yukaridan-bakinca-v1",
-    skillCode: "RC_MAIN_IDEA",
+    skillCode: "RC_DETAIL",
     difficulty: 0.45,
     position: 3,
   },
@@ -63,10 +63,10 @@ export const GUEST_DIAGNOSTIC_CANDIDATES: readonly GuestDiagnosticCandidate[] = 
     position: 5,
   },
   {
-    questionVersionId: "8g8-question-version-golgeyi-olcmek-3-v1",
-    questionId: "8g8-question-golgeyi-olcmek-3",
-    sourceTemplateVersionId: "8g8-template-version-golgeyi-olcmek-v1",
-    skillCode: "RC_MAIN_IDEA",
+    questionVersionId: "8g8-question-version-kutuphane-rafindaki-harita-3-v1",
+    questionId: "8g8-question-kutuphane-rafindaki-harita-3",
+    sourceTemplateVersionId: "8g8-template-version-kutuphane-rafindaki-harita-v1",
+    skillCode: "RC_INFERENCE",
     difficulty: 0.6,
     position: 6,
   },
@@ -74,7 +74,7 @@ export const GUEST_DIAGNOSTIC_CANDIDATES: readonly GuestDiagnosticCandidate[] = 
     questionVersionId: "8g8-question-version-cicegin-ziyaretcileri-3-v1",
     questionId: "8g8-question-cicegin-ziyaretcileri-3",
     sourceTemplateVersionId: "8g8-template-version-cicegin-ziyaretcileri-v1",
-    skillCode: "RC_DETAIL",
+    skillCode: "RC_INFERENCE",
     difficulty: 0.6,
     position: 7,
   },
@@ -90,4 +90,15 @@ export const GUEST_DIAGNOSTIC_CANDIDATES: readonly GuestDiagnosticCandidate[] = 
 
 if (GUEST_DIAGNOSTIC_CANDIDATES.length !== GUEST_DIAGNOSTIC_QUESTION_COUNT) {
   throw new Error("Guest Diagnostic aday soru sayısı contract ile eşleşmiyor");
+}
+
+if (
+  new Set(GUEST_DIAGNOSTIC_CANDIDATES.map((candidate) => candidate.questionVersionId)).size !==
+    GUEST_DIAGNOSTIC_QUESTION_COUNT ||
+  new Set(GUEST_DIAGNOSTIC_CANDIDATES.map((candidate) => candidate.questionId)).size !==
+    GUEST_DIAGNOSTIC_QUESTION_COUNT ||
+  new Set(GUEST_DIAGNOSTIC_CANDIDATES.map((candidate) => candidate.sourceTemplateVersionId))
+    .size !== GUEST_DIAGNOSTIC_QUESTION_COUNT
+) {
+  throw new Error("Guest Diagnostic her adımda farklı bir soru ve metin kullanmalı");
 }

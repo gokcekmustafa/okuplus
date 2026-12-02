@@ -57,6 +57,7 @@ import { getAllowedOrigins } from "./config/allowed-origins.js";
 import { errorHandlerPlugin } from "./plugins/error-handler.js";
 import { staticPlugin } from "./plugins/static.js";
 import { securityPlugin } from "./plugins/security.js";
+import { runWithRequestRlsScope } from "./lib/rls-context.js";
 
 export async function buildApp(
   env: Env,
@@ -78,6 +79,9 @@ export async function buildApp(
     // needs real client-IP attribution must configure a verified proxy layer
     // explicitly before enabling a trusted-proxy policy.
     trustProxy: false,
+  });
+  app.addHook("onRequest", (_request, _reply, done) => {
+    runWithRequestRlsScope(done);
   });
   const authProvider = new JwtAuthProvider({
     jwtSecret: env.JWT_SECRET,

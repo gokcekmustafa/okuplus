@@ -389,7 +389,12 @@ export const createAttemptSchema = z.object({
   sessionId: z.string().trim().min(1, "Oturum kimliği gerekli"),
   answer: z.any(),
   clientAttemptId: z.string().trim().min(1, "İstemci deneme kimliği gerekli"),
-  timeSpentMs: z.number().int().min(0, "Geçen süre 0 veya daha büyük olmalı").optional(),
+  timeSpentMs: z
+    .number()
+    .int()
+    .min(0, "Geçen süre 0 veya daha büyük olmalı")
+    .max(24 * 60 * 60 * 1000, "Geçen süre 24 saatten uzun olamaz")
+    .optional(),
   exposureStartedAt: z.string().datetime({ offset: true }).optional(),
   answerStartedAt: z.string().datetime({ offset: true }).optional(),
   hintUsed: z.boolean().optional(),

@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { prisma } from "../../lib/prisma.js";
 import { ApiError, conflictError } from "../../lib/errors.js";
+import { setTransactionRlsContext } from "../../lib/rls-context.js";
 
 export type PersonalContextLookupDiagnosticCode =
   | "PERSONAL_CONTEXT_USER_MISSING_OR_NOT_VISIBLE"
@@ -267,8 +269,15 @@ export async function provisionPersonalContextInTransaction(
   }
 
   if (!tenant) {
+    const createdTenantId = randomUUID();
+    await setTransactionRlsContext(tx, {
+      userId,
+      tenantId: createdTenantId,
+      platformRole: null,
+    });
     const created = await tx.tenant.create({
       data: {
+        id: createdTenantId,
         type: "INDIVIDUAL",
         name: "Kişisel",
         status: "ACTIVE",

@@ -55,6 +55,10 @@ describe("P1-A Cycle 2 provisioning contract", () => {
     );
     expect(source).toContain("prisma.$transaction");
     expect(source).toContain("dbChanged: true");
+    expect(source).toContain(
+      "if (!dryRun && !isEducationV2P1ACycleV2ProductionAssignmentEnabled())",
+    );
+    expect(source).toContain("Cycle 2 içeriği editoryal olarak onaylanmadan seed uygulanamaz");
   });
 
   it("validates and persists the immutable runtime version config", async () => {

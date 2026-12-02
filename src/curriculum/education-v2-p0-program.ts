@@ -92,6 +92,7 @@ export type ProgramQuestion = {
   explanation: string;
   hint: string;
   difficulty: number;
+  skillCode?: string;
 };
 
 export type ProgramContent = {

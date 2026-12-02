@@ -6724,6 +6724,64 @@
                 </section>
               </div>
             </div>
+            <section class="insight-panel" aria-labelledby="progress-questions-title">
+              <div class="development-section-heading">
+                <div>
+                  <h3 id="progress-questions-title">Çözdüğün sorular</h3>
+                  <p id="progress-questions-summary" class="muted">
+                    Yalnızca yanıtladığın sorular gösterilir.
+                  </p>
+                </div>
+              </div>
+              <div
+                class="analytics-filter-controls"
+                role="group"
+                aria-label="Soru geçmişi filtreleri"
+              >
+                <label class="field inline-field"
+                  ><span class="visually-hidden">Beceri</span>
+                  <select id="progress-question-skill">
+                    <option value="">Tüm beceriler</option>
+                    <option value="RC_MAIN_IDEA">Ana düşünce</option>
+                    <option value="RC_DETAIL">Ayrıntı</option>
+                    <option value="RC_INFERENCE">Çıkarım</option>
+                    <option value="FAST_ATTENTION">Görsel dikkat</option>
+                    <option value="FAST_RECOGNITION">Hızlı tanıma</option>
+                    <option value="FAST_CHUNKING">Gruplama</option>
+                  </select>
+                </label>
+                <label class="field inline-field"
+                  ><span class="visually-hidden">Etkinlik türü</span>
+                  <select id="progress-question-source">
+                    <option value="">Tüm çalışmalar</option>
+                    <option value="LEARNING_PATH">Öğrenme yolu</option>
+                    <option value="TRAINING">Antrenman</option>
+                    <option value="ASSESSMENT">Ölçme</option>
+                    <option value="ASSIGNMENT">Ödev</option>
+                    <option value="PRACTICE">Bağımsız çalışma</option>
+                  </select>
+                </label>
+                <label class="field inline-field"
+                  ><span class="visually-hidden">Sonuç</span>
+                  <select id="progress-question-result">
+                    <option value="">Tüm sonuçlar</option>
+                    <option value="CORRECT">Doğru</option>
+                    <option value="INCORRECT">Yanlış</option>
+                    <option value="UNSCORED">Puanlanmamış</option>
+                  </select>
+                </label>
+              </div>
+              <div id="progress-question-history" class="stack" aria-live="polite"></div>
+              <div class="insight-pagination">
+                <button type="button" class="btn btn-secondary" id="question-history-prev" disabled>
+                  Önceki
+                </button>
+                <span id="question-history-page" aria-live="polite"></span>
+                <button type="button" class="btn btn-secondary" id="question-history-next" disabled>
+                  Sonraki
+                </button>
+              </div>
+            </section>
           </section>
           <section id="page-badges" class="page-view hidden insight-page">
             <header class="insight-heading">

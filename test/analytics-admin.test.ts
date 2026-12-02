@@ -19,6 +19,7 @@ const ADMIN_EMAIL = "analytics-admin@example.com";
 const STUDENT_A_EMAIL = "analytics-student-a@example.com";
 const STUDENT_B_EMAIL = "analytics-student-b@example.com";
 const PLATFORM_ADMIN_EMAIL = "analytics-platform-admin@example.com";
+const HISTORICAL_ACTIVITY_AT = new Date("2025-02-03T09:15:00.000Z");
 
 describe.skipIf(!process.env.DATABASE_URL)("admin student analytics", () => {
   let app: FastifyInstance;
@@ -27,6 +28,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin student analytics", () => {
 
   beforeAll(async () => {
     await prisma.$connect();
+    await prisma.pilotEvent.deleteMany({ where: { tenantId: TENANT_A, studentId: STUDENT_A_ID } });
     await prisma.studentLearningStepProgress.deleteMany({
       where: { tenantId: { in: [TENANT_A, TENANT_B, TENANT_INDIVIDUAL] } },
     });
@@ -101,6 +103,16 @@ describe.skipIf(!process.env.DATABASE_URL)("admin student analytics", () => {
         { tenantId: TENANT_INDIVIDUAL, studentId: STUDENT_A_ID },
       ],
     });
+    await prisma.pilotEvent.create({
+      data: {
+        tenantId: TENANT_A,
+        studentId: STUDENT_A_ID,
+        eventType: "QUESTION_ANSWERED",
+        clientEventId: "analytics-history-before-dashboard-range",
+        occurredAt: HISTORICAL_ACTIVITY_AT,
+        createdAt: HISTORICAL_ACTIVITY_AT,
+      },
+    });
     app = await buildApp(loadEnv());
     const login = await app.inject({
       method: "POST",
@@ -121,6 +133,7 @@ describe.skipIf(!process.env.DATABASE_URL)("admin student analytics", () => {
 
   afterAll(async () => {
     await app?.close();
+    await prisma.pilotEvent.deleteMany({ where: { tenantId: TENANT_A, studentId: STUDENT_A_ID } });
     await prisma.studentLearningStepProgress.deleteMany({
       where: { tenantId: { in: [TENANT_A, TENANT_B, TENANT_INDIVIDUAL] } },
     });
@@ -175,6 +188,9 @@ describe.skipIf(!process.env.DATABASE_URL)("admin student analytics", () => {
       STUDENT_A_ID,
     ]);
     expect(JSON.stringify(body)).not.toContain(STUDENT_B_EMAIL);
+    expect(new Date(body.data.items[0].lastActivityAt).toISOString()).toBe(
+      HISTORICAL_ACTIVITY_AT.toISOString(),
+    );
   });
 
   it("özet ve tarih aralığı yalnızca salt-okunur analitik verisi döndürür", async () => {
@@ -197,6 +213,15 @@ describe.skipIf(!process.env.DATABASE_URL)("admin student analytics", () => {
     const response = await app.inject({
       method: "GET",
       url: `/admin/analytics/students/${STUDENT_B_ID}`,
+      headers: headers(),
+    });
+    expect(response.statusCode).toBe(403);
+  });
+
+  it("başka tenant öğrencisinin soru geçmişini erişim dışı bırakır", async () => {
+    const response = await app.inject({
+      method: "GET",
+      url: `/admin/analytics/students/${STUDENT_B_ID}/questions`,
       headers: headers(),
     });
     expect(response.statusCode).toBe(403);

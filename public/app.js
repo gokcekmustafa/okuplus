@@ -162,6 +162,8 @@ let pendingP1Reconcile = null;
 let pendingP1CycleReconcile = null;
 const insightRequests = new Map();
 let insightHistoryPage = 1;
+let insightQuestionHistoryPage = 1;
+let questionHistoryRequest = 0;
 let insightAwards = [];
 const insightNewAwards = new Map();
 let celebrationTimer = null;
@@ -1517,8 +1519,7 @@ function showDashboard(me) {
     item.classList.toggle("hidden", !visible);
   }
   for (const item of document.querySelectorAll("[data-student-primary]")) {
-    const platformHome =
-      item.dataset.page === "dashboard" && currentPlatformRole === "SUPER_ADMIN";
+    const platformHome = item.dataset.page === "dashboard" && currentPlatformRole === "SUPER_ADMIN";
     item.classList.toggle("hidden", !isLearnerShellUser && !platformHome);
   }
   for (const item of document.querySelectorAll("[data-personal-billing]")) {
@@ -6881,8 +6882,7 @@ async function loadPlatformDashboardSummary() {
         `${Number(overview.exerciseSessions || 0).toLocaleString("tr-TR")} egzersiz · ` +
         `${Number(overview.trainingSessions || 0).toLocaleString("tr-TR")} antrenman`;
     }
-    status.textContent =
-      `Son 30 gün · ${formatDateTime(data.period.from)} – ${formatDateTime(data.period.to)}`;
+    status.textContent = `Son 30 gün · ${formatDateTime(data.period.from)} – ${formatDateTime(data.period.to)}`;
     status.dataset.state = "ready";
   } catch (error) {
     if (requestRevision !== platformDashboardRequestRevision) return;
@@ -7939,6 +7939,21 @@ $("curriculum-draft-detail")?.addEventListener("submit", (event) => {
   void saveCurriculumDraftQuestion(form);
 });
 $("analytics-student-body")?.addEventListener("click", handleAnalyticsStudentClick);
+$("student-detail-analytics-content")?.addEventListener("change", (event) => {
+  if (
+    event.target.matches(
+      "#analytics-question-skill, #analytics-question-source, #analytics-question-result",
+    )
+  )
+    void loadAnalyticsStudentQuestions(1);
+});
+$("student-detail-analytics-content")?.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-analytics-question-page]");
+  if (!button || button.disabled) return;
+  void loadAnalyticsStudentQuestions(
+    analyticsQuestionPage + (button.dataset.analyticsQuestionPage === "next" ? 1 : -1),
+  );
+});
 $("analytics-student-pagination")?.addEventListener("click", (event) => {
   const button = event.target.closest("[data-analytics-page]");
   if (!button || button.disabled) return;
@@ -10124,7 +10139,78 @@ function renderStudentDetailAnalytics(data) {
       <section><h5>Son etkinlik</h5><div class="table-wrap"><table class="data-table"><thead><tr><th>Zaman</th><th>Etkinlik</th><th>Sonuç</th></tr></thead><tbody>${activityRows}</tbody></table></div>${data.activity.truncated ? '<p class="muted">En güncel kayıtlar gösteriliyor.</p>' : ""}${limitations}</section>
     </div>
     ${performance.skillsNeedingReview.length ? `<div class="analytics-review-note"><strong>İnceleme sinyalleri</strong><ul>${performance.skillsNeedingReview.map((item) => `<li>${escapeHtml(item.name)}: ${escapeHtml(item.reason)}</li>`).join("")}</ul></div>` : ""}
+    <section class="detail-section" aria-labelledby="analytics-question-history-title">
+      <h5 id="analytics-question-history-title">Soru ve deneme kayıtları</h5>
+      <p class="muted">Yanıtlanmış sorular, ilk deneme ve tekrar sonuçlarıyla gösterilir. Verisi olmayan süreler tahmin edilmez.</p>
+      <div class="analytics-filter-controls" role="group" aria-label="Soru kayıtları filtreleri">
+        <label class="field inline-field"><span class="visually-hidden">Beceri</span><select id="analytics-question-skill"><option value="">Tüm beceriler</option><option value="RC_MAIN_IDEA">Ana düşünce</option><option value="RC_DETAIL">Ayrıntı</option><option value="RC_INFERENCE">Çıkarım</option><option value="FAST_ATTENTION">Görsel dikkat</option><option value="FAST_RECOGNITION">Hızlı tanıma</option><option value="FAST_CHUNKING">Gruplama</option></select></label>
+        <label class="field inline-field"><span class="visually-hidden">Etkinlik türü</span><select id="analytics-question-source"><option value="">Tüm etkinlikler</option><option value="LEARNING_PATH">Öğrenme yolu</option><option value="TRAINING">Antrenman</option><option value="ASSESSMENT">Ölçme</option><option value="ASSIGNMENT">Ödev</option><option value="PRACTICE">Bağımsız çalışma</option></select></label>
+        <label class="field inline-field"><span class="visually-hidden">Sonuç</span><select id="analytics-question-result"><option value="">Tüm sonuçlar</option><option value="CORRECT">Doğru</option><option value="INCORRECT">Yanlış</option><option value="UNSCORED">Puanlanmamış</option></select></label>
+      </div>
+      <p id="analytics-question-summary" class="muted" role="status"></p>
+      <div id="analytics-question-history" class="stack" aria-live="polite"></div>
+      <div class="insight-pagination"><button type="button" class="btn btn-secondary" id="analytics-question-prev" data-analytics-question-page="prev" disabled>Önceki</button><span id="analytics-question-page" aria-live="polite"></span><button type="button" class="btn btn-secondary" id="analytics-question-next" data-analytics-question-page="next" disabled>Sonraki</button></div>
+    </section>
     <p class="muted">Analitik dönemi: ${escapeHtml(formatDateTime(data.period.from))} – ${escapeHtml(formatDateTime(data.period.to))}</p>`;
+  analyticsQuestionStudentId = data.student.id;
+  analyticsQuestionPage = 1;
+  void loadAnalyticsStudentQuestions(1);
+}
+
+async function loadAnalyticsStudentQuestions(page = 1) {
+  const studentId = analyticsQuestionStudentId;
+  if (!studentId) return;
+  const run = ++analyticsQuestionRequest;
+  const query = analyticsQuery();
+  query.set("page", String(page));
+  query.set("pageSize", "10");
+  for (const [id, key] of [
+    ["analytics-question-skill", "skillCode"],
+    ["analytics-question-source", "source"],
+    ["analytics-question-result", "result"],
+  ]) {
+    const value = $(id)?.value;
+    if (value) query.set(key, value);
+    else query.delete(key);
+  }
+  const container = $("analytics-question-history");
+  if (!container) return;
+  container.innerHTML = '<p class="muted" role="status">Soru kayıtları yükleniyor…</p>';
+  try {
+    const data = await parseResponse(
+      await authenticatedFetch(
+        `/admin/analytics/students/${encodeURIComponent(studentId)}/questions?${query.toString()}`,
+      ),
+    );
+    if (run !== analyticsQuestionRequest || studentId !== analyticsQuestionStudentId) return;
+    analyticsQuestionPage = data.page;
+    const first = data.firstAttempt;
+    $("analytics-question-summary").textContent =
+      `${data.uniqueQuestionCount} farklı soru · ${data.totalAttempts} yanıt · ilk deneme başarısı ${first.scored ? `${Math.round(first.accuracy)}%` : "veri yok"}`;
+    container.innerHTML = data.items.length
+      ? data.items
+          .map((item) => {
+            const version = item.questionVersion || {};
+            const session = item.session || {};
+            const state =
+              item.isCorrect === null ? "Puanlanmadı" : item.isCorrect ? "Doğru" : "Yanlış";
+            const time =
+              item.measuredDurationMs === null || item.measuredDurationMs === undefined
+                ? "Süre ölçülmedi"
+                : analyticsDuration(item.measuredDurationMs);
+            return `<article class="insight-activity question-history-item"><div class="student-progress-label"><strong>${escapeHtml(version.prompt || "Soru metni bulunamadı")}</strong><span>${state} · ${item.responseOrder === 1 ? "İlk deneme" : `Tekrar ${item.responseOrder}`}</span></div><p class="muted">${escapeHtml(questionSourceLabel(item.source))}${session.learningStep?.title ? ` · ${escapeHtml(session.learningStep.title)}` : session.templateVersion?.template?.title ? ` · ${escapeHtml(session.templateVersion.template.title)}` : ""} · ${escapeHtml(version.question?.skill?.name || version.question?.skill?.code || "Beceri bilgisi yok")}${Number.isFinite(version.difficulty) ? ` · Güçlük ${version.difficulty}` : ""} · Oturum ${escapeHtml(item.sessionId.slice(0, 8))} · Soru v${version.version} · ${escapeHtml(formatDateTime(item.answeredAt))}</p>${version.contentVersion?.body ? `<details><summary>Okuma metni</summary><p>${escapeHtml(version.contentVersion.body)}</p></details>` : ""}<dl class="insight-facts"><div><dt>Öğrenci cevabı</dt><dd>${escapeHtml(analyticsResponseLabel(item.answer, version.options))}</dd></div><div><dt>Doğru cevap</dt><dd>${escapeHtml(correctAnswerLabel(version.correctAnswer, version.options))}</dd></div><div><dt>İlk deneme</dt><dd>${item.firstAttemptCorrect === null ? "Veri yok" : item.firstAttemptCorrect ? "Doğru" : "Yanlış"}</dd></div><div><dt>Sonuç</dt><dd>${item.finalResult === null ? state : item.finalResult ? "Doğru" : "Yanlış"}</dd></div><div><dt>Yanıt süresi</dt><dd>${escapeHtml(time)}</dd></div><div><dt>Etkileşim süresi</dt><dd>${item.interactionDurationMs === null || item.interactionDurationMs === undefined ? "Süre ölçülmedi" : escapeHtml(analyticsDuration(item.interactionDurationMs))}</dd></div><div><dt>İpucu</dt><dd>${item.hintUsed ? "Kullanıldı" : "Kullanılmadı"}</dd></div></dl>${version.explanation ? `<p><strong>Açıklama:</strong> ${escapeHtml(version.explanation)}</p>` : ""}</article>`;
+          })
+          .join("")
+      : '<p class="muted">Bu filtrelerle eşleşen yanıtlanmış soru yok.</p>';
+    $("analytics-question-page").textContent = data.totalAttempts
+      ? `${data.page} / ${Math.ceil(data.totalAttempts / data.pageSize)} sayfa`
+      : "0 soru";
+    $("analytics-question-prev").disabled = data.page <= 1;
+    $("analytics-question-next").disabled = data.page * data.pageSize >= data.totalAttempts;
+  } catch (error) {
+    if (run === analyticsQuestionRequest)
+      container.innerHTML = `<p class="error" role="alert">${escapeHtml(error?.message || "Soru kayıtları yüklenemedi.")}</p>`;
+  }
 }
 
 async function loadStudentDetailAnalytics(studentId) {
@@ -11924,6 +12010,9 @@ async function loadManagementDashboard(pageId) {
 let analyticsRequest = 0;
 let analyticsStudentDetailRequest = 0;
 let analyticsStudentPage = 1;
+let analyticsQuestionPage = 1;
+let analyticsQuestionStudentId = null;
+let analyticsQuestionRequest = 0;
 const ANALYTICS_PAGE_SIZE = 20;
 
 function analyticsDateValue(date) {
@@ -16963,6 +17052,7 @@ function renderExerciseQuestion() {
               card.classList.toggle("selected", input.checked);
               card.setAttribute("aria-checked", String(input.checked));
               card.tabIndex = 0;
+              recordExerciseQuestionInteraction(q.questionVersionId);
               syncExerciseSubmitAvailability();
               return;
             }
@@ -16973,6 +17063,7 @@ function renderExerciseQuestion() {
               c.setAttribute("aria-checked", String(checked));
               c.tabIndex = checked ? 0 : -1;
             }
+            recordExerciseQuestionInteraction(q.questionVersionId);
             syncExerciseSubmitAvailability();
           });
           card.addEventListener("keydown", (event) => {
@@ -17036,9 +17127,41 @@ function syncExerciseDisclosures(root) {
     const summary = details.querySelector("[data-exercise-disclosure-summary]");
     if (!summary) return;
     const sync = () => summary.setAttribute("aria-expanded", String(details.open));
-    details.addEventListener("toggle", sync);
+    details.addEventListener("toggle", () => {
+      sync();
+      if (details.open) {
+        const questionId = root.dataset.questionVersionId;
+        const telemetry = questionId ? exerciseQuestionTelemetry.get(questionId) : null;
+        if (telemetry) telemetry.hintUsed = true;
+      }
+    });
     sync();
   });
+}
+function recordExerciseQuestionInteraction(questionVersionId) {
+  const telemetry = exerciseQuestionTelemetry.get(questionVersionId);
+  if (telemetry && !telemetry.answerStartedAt) {
+    telemetry.answerStartedAt = new Date().toISOString();
+  }
+}
+function pauseExerciseQuestionClock(pausedAt) {
+  const questionId = $("exercise-current-question")?.dataset.questionVersionId;
+  const telemetry = questionId ? exerciseQuestionTelemetry.get(questionId) : null;
+  if (telemetry) telemetry.pausedAt = pausedAt;
+}
+function resumeExerciseQuestionClock(resumedAt) {
+  const questionId = $("exercise-current-question")?.dataset.questionVersionId;
+  const telemetry = questionId ? exerciseQuestionTelemetry.get(questionId) : null;
+  const pausedAt = Number(telemetry?.pausedAt);
+  if (!telemetry || !Number.isFinite(pausedAt)) return;
+  const pausedDuration = Math.max(0, Math.min(24 * 60 * 60 * 1000, resumedAt - pausedAt));
+  for (const key of ["exposureStartedAt", "answerStartedAt"]) {
+    if (!telemetry[key]) continue;
+    const startedAt = Date.parse(telemetry[key]);
+    if (Number.isFinite(startedAt))
+      telemetry[key] = new Date(startedAt + pausedDuration).toISOString();
+  }
+  delete telemetry.pausedAt;
 }
 function exerciseFeedbackText(feedback) {
   if (typeof feedback === "string") {
@@ -17229,6 +17352,12 @@ async function handleExerciseSubmitAttempt() {
     const latest = currentQuestionId ? exerciseAttempts.get(currentQuestionId) : null;
     if (latest?.isCorrect === false && Number(latest.responseOrder) === 1) {
       exerciseRetryingQuestionVersionId = currentQuestionId;
+      const telemetry = currentQuestionId ? exerciseQuestionTelemetry.get(currentQuestionId) : null;
+      if (telemetry) {
+        telemetry.exposureStartedAt = new Date().toISOString();
+        telemetry.answerStartedAt = null;
+        delete telemetry.pausedAt;
+      }
       exerciseAwaitingNext = false;
       lockExerciseInputs(false);
       container.querySelectorAll("input, textarea, select").forEach((input) => {
@@ -17281,8 +17410,7 @@ async function handleExerciseSubmitAttempt() {
     answerStartedAt: null,
     hintUsed: false,
   };
-  const answerStartedAt = new Date().toISOString();
-  telemetry.answerStartedAt = answerStartedAt;
+  const answerStartedAt = telemetry.answerStartedAt || undefined;
   telemetry.hintUsed =
     telemetry.hintUsed ||
     Array.from(container.querySelectorAll("details.exercise-hint")).some((details) => details.open);
@@ -17637,8 +17765,19 @@ function setupExerciseEvents() {
   const submitBtn = $("exercise-submit-attempt");
   if (submitBtn) submitBtn.addEventListener("click", handleExerciseSubmitAttempt);
   const question = $("exercise-current-question");
-  question?.addEventListener("input", syncExerciseSubmitAvailability);
-  question?.addEventListener("change", syncExerciseSubmitAvailability);
+  const handleExerciseQuestionInteraction = () => {
+    const questionVersionId = question?.dataset.questionVersionId;
+    if (questionVersionId) recordExerciseQuestionInteraction(questionVersionId);
+    syncExerciseSubmitAvailability();
+  };
+  question?.addEventListener("input", handleExerciseQuestionInteraction);
+  question?.addEventListener("change", handleExerciseQuestionInteraction);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) pauseExerciseQuestionClock(Date.now());
+    else resumeExerciseQuestionClock(Date.now());
+  });
+  window.addEventListener("pagehide", () => pauseExerciseQuestionClock(Date.now()));
+  window.addEventListener("pageshow", () => resumeExerciseQuestionClock(Date.now()));
   const prevBtn = $("exercise-prev-question");
   if (prevBtn)
     prevBtn.addEventListener("click", () => {
@@ -21971,6 +22110,108 @@ function renderInsightHistory(data) {
   $("history-prev").disabled = data.page <= 1;
   $("history-next").disabled = data.page * data.pageSize >= data.total;
 }
+function analyticsResponseLabel(value, options) {
+  if (value === null || value === undefined) return "Süre ölçülmedi";
+  const optionList = Array.isArray(options) ? options : [];
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const optionIds = value.correctOptionIds || value.answers || value.optionIds;
+    if (Array.isArray(optionIds)) return analyticsResponseLabel(optionIds, optionList);
+    const fields = Object.entries(value).map(([key, field]) => {
+      const fieldValue = Array.isArray(field)
+        ? analyticsResponseLabel(field, optionList)
+        : typeof field === "object" && field !== null
+          ? JSON.stringify(field)
+          : String(field ?? "");
+      return `${key}: ${fieldValue}`;
+    });
+    return fields.filter(Boolean).join(" · ") || "Yanıt kaydedildi";
+  }
+  const ids = Array.isArray(value) ? value : [value];
+  const labels = ids.map((id) => {
+    const option = optionList.find((item) => item && item.id === id);
+    if (option) return option.text || option.label || String(id);
+    if (typeof id === "boolean") return id ? "Doğru" : "Yanlış";
+    return typeof id === "string" || typeof id === "number" ? String(id) : "";
+  });
+  return labels.filter(Boolean).join(", ") || "Yanıt kaydedildi";
+}
+function correctAnswerLabel(value, options) {
+  if (value === null || value === undefined) return "Puanlanmadı";
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const ids = value.correctOptionIds || value.correctAnswerIds || value.optionIds;
+    if (Array.isArray(ids)) return analyticsResponseLabel(ids, options);
+    if (typeof value.value === "boolean") return value.value ? "Doğru" : "Yanlış";
+    if (typeof value.value === "string" || typeof value.value === "number")
+      return String(value.value);
+  }
+  return analyticsResponseLabel(value, options);
+}
+function questionSourceLabel(source) {
+  return (
+    {
+      LEARNING_PATH: "Öğrenme yolu",
+      TRAINING: "Antrenman",
+      ASSESSMENT: "Ölçme",
+      ASSIGNMENT: "Ödev",
+      PRACTICE: "Bağımsız çalışma",
+    }[source] || "Çalışma"
+  );
+}
+function renderStudentQuestionHistory(data) {
+  const container = $("progress-question-history");
+  if (!container) return;
+  const firstAttempt = data.firstAttempt || { correct: 0, scored: 0, accuracy: null };
+  $("progress-questions-summary").textContent =
+    `${data.uniqueQuestionCount} farklı soru · ${data.totalAttempts} yanıt · ilk denemede ${firstAttempt.scored ? `${Math.round(firstAttempt.accuracy * 100)}% başarı` : "henüz puanlanan yanıt yok"}`;
+  container.innerHTML = data.items.length
+    ? data.items
+        .map((item) => {
+          const version = item.questionVersion || {};
+          const session = item.session || {};
+          const content = version.contentVersion;
+          const state =
+            item.isCorrect === null ? "Puanlanmadı" : item.isCorrect ? "Doğru" : "Yanlış";
+          const stateClass =
+            item.isCorrect === null ? "" : item.isCorrect ? "insight-green" : "insight-orange";
+          const duration =
+            item.measuredDurationMs === null || item.measuredDurationMs === undefined
+              ? "Süre ölçülmedi"
+              : analyticsDuration(item.measuredDurationMs);
+          return `<article class="insight-activity question-history-item"><div class="student-progress-label"><strong>${escapeHtml(version.prompt || "Soru metni bulunamadı")}</strong><span class="${stateClass}">${state} · ${item.responseOrder === 1 ? "İlk deneme" : `Tekrar ${item.responseOrder}`}</span></div><p class="muted">${escapeHtml(questionSourceLabel(item.source))}${session.learningStep?.title ? ` · ${escapeHtml(session.learningStep.title)}` : session.templateVersion?.template?.title ? ` · ${escapeHtml(session.templateVersion.template.title)}` : ""} · ${escapeHtml(version.question?.skill?.name || version.question?.skill?.code || "Beceri bilgisi yok")}${Number.isFinite(version.difficulty) ? ` · Güçlük ${version.difficulty}` : ""} · Oturum ${escapeHtml(item.sessionId.slice(0, 8))} · Soru v${version.version} · ${escapeHtml(insightDate(item.answeredAt, true))}</p>${content?.body ? `<details><summary>Okuma metni</summary><p>${escapeHtml(content.body)}</p></details>` : ""}<dl class="insight-facts"><div><dt>Cevabın</dt><dd>${escapeHtml(analyticsResponseLabel(item.answer, version.options))}</dd></div><div><dt>Doğru cevap</dt><dd>${escapeHtml(correctAnswerLabel(version.correctAnswer, version.options))}</dd></div><div><dt>İlk deneme</dt><dd>${item.firstAttemptCorrect === null ? "Veri yok" : item.firstAttemptCorrect ? "Doğru" : "Yanlış"}</dd></div><div><dt>Sonuç</dt><dd>${item.finalResult === null ? state : item.finalResult ? "Doğru" : "Yanlış"}</dd></div><div><dt>Yanıt süresi</dt><dd>${escapeHtml(duration)}</dd></div><div><dt>Etkileşim süresi</dt><dd>${item.interactionDurationMs === null || item.interactionDurationMs === undefined ? "Süre ölçülmedi" : escapeHtml(analyticsDuration(item.interactionDurationMs))}</dd></div><div><dt>İpucu</dt><dd>${item.hintUsed ? "Kullanıldı" : "Kullanılmadı"}</dd></div></dl>${version.explanation ? `<p><strong>Açıklama:</strong> ${escapeHtml(version.explanation)}</p>` : ""}</article>`;
+        })
+        .join("")
+    : '<p class="muted">Bu filtrelerle eşleşen yanıtlanmış soru yok.</p>';
+  $("question-history-page").textContent = data.totalAttempts
+    ? `${data.page} / ${Math.ceil(data.totalAttempts / data.pageSize)} sayfa`
+    : "0 soru";
+  $("question-history-prev").disabled = data.page <= 1;
+  $("question-history-next").disabled = data.page * data.pageSize >= data.totalAttempts;
+}
+async function loadStudentQuestionHistory(page = 1) {
+  const run = ++questionHistoryRequest;
+  const params = new URLSearchParams({ page: String(page), pageSize: "10" });
+  for (const [id, key] of [
+    ["progress-question-skill", "skillCode"],
+    ["progress-question-source", "source"],
+    ["progress-question-result", "result"],
+  ]) {
+    const value = $(id)?.value;
+    if (value) params.set(key, value);
+  }
+  const container = $("progress-question-history");
+  container.innerHTML = '<p class="muted" role="status">Soru geçmişin yükleniyor…</p>';
+  try {
+    const data = await insightApi(`progress/questions?${params.toString()}`);
+    if (run === questionHistoryRequest && isStudentUser) {
+      insightQuestionHistoryPage = data.page;
+      renderStudentQuestionHistory(data);
+    }
+  } catch {
+    if (run === questionHistoryRequest)
+      container.innerHTML =
+        '<p class="error" role="alert">Soru geçmişin yüklenemedi. Yenile ile tekrar dene.</p>';
+  }
+}
 async function loadInsightHistory(page) {
   const run = ++historyRequest,
     scope = insightScope();
@@ -22044,7 +22285,7 @@ async function loadProgress() {
   if (progress) {
     renderProgressList(progress.items, progress.training?.skills);
     $("progress-study").innerHTML =
-      `<dl class="insight-facts"><div><dt>Cevap</dt><dd id="progress-attempts">${summary.attemptCount}</dd></div><div><dt>Doğru</dt><dd id="progress-correct">${summary.correctCount}</dd></div><div><dt>Puanlanan</dt><dd>${summary.scoredCount}</dd></div></dl><p class="muted">Tamamlanan bireysel alıştırma oturumlarındaki yanıtlar. Alıştırma doğruluğu yalnızca puanlanan yanıtlar üzerinden hesaplanır.</p>`;
+      `<dl class="insight-facts"><div><dt>Farklı soru</dt><dd id="progress-unique-questions">${summary.uniqueQuestionCount}</dd></div><div><dt>Yanıt denemesi</dt><dd id="progress-attempts">${summary.attemptCount}</dd></div><div><dt>İlk denemede doğru</dt><dd>${summary.firstAttemptCorrectCount} / ${summary.firstAttemptScoredCount}</dd></div><div><dt>İlk deneme başarısı</dt><dd>${summary.firstAttemptAccuracy === null ? "Veri yok" : formatAccuracy(summary.firstAttemptAccuracy)}</dd></div><div><dt>Tüm puanlanan denemeler</dt><dd id="progress-correct">${summary.correctCount} / ${summary.scoredCount}</dd></div></dl><p class="muted">Aynı soruya verilen tekrar yanıtları farklı soru sayısını artırmaz. İlk deneme başarısı, tekrar sonrası başarıdan ayrı gösterilir.</p>`;
   }
   if (history) renderInsightHistory(history);
   if (gamma) renderDevelopmentGamification(gamma);
@@ -22055,6 +22296,7 @@ async function loadProgress() {
     renderHomeInsights(path, progress, history);
   }
   if (gamma) observeInsightAwards(gamma);
+  if (isStudentUser) void loadStudentQuestionHistory(1);
   const failed = results.some((r) => r.status === "rejected");
   $("progress-status").textContent = failed ? "" : "İlerlemen güncel.";
   if (failed) {
@@ -22078,6 +22320,21 @@ function setupProgressEvents() {
   $("home-path-link")?.addEventListener("click", () => navigateFromMenu("lessons"));
   $("history-prev").addEventListener("click", () => loadInsightHistory(insightHistoryPage - 1));
   $("history-next").addEventListener("click", () => loadInsightHistory(insightHistoryPage + 1));
+  for (const id of [
+    "progress-question-skill",
+    "progress-question-source",
+    "progress-question-result",
+  ]) {
+    $(id)?.addEventListener("change", () => void loadStudentQuestionHistory(1));
+  }
+  $("question-history-prev")?.addEventListener("click", () => {
+    if (insightQuestionHistoryPage > 1)
+      void loadStudentQuestionHistory(insightQuestionHistoryPage - 1);
+  });
+  $("question-history-next")?.addEventListener(
+    "click",
+    () => void loadStudentQuestionHistory(insightQuestionHistoryPage + 1),
+  );
   $("page-progress").addEventListener("click", (event) => {
     if (event.target.closest("[data-insight-path]")) {
       navigate("lessons");

@@ -20,6 +20,7 @@ export interface CurriculumQuestion {
   hint: string;
   difficulty: number;
   cognitiveDemand: CognitiveDemand;
+  skillCode?: "RC_MAIN_IDEA" | "RC_DETAIL" | "RC_INFERENCE";
 }
 export interface CurriculumSource {
   id: string;
@@ -53,6 +54,7 @@ const mc = (
   hint: string,
   difficulty: number,
   cognitiveDemand: CognitiveDemand,
+  skillCode?: CurriculumQuestion["skillCode"],
 ): CurriculumQuestion => ({
   type: "MULTIPLE_CHOICE",
   prompt,
@@ -81,6 +83,7 @@ const mc = (
   hint,
   difficulty,
   cognitiveDemand,
+  ...(skillCode ? { skillCode } : {}),
 });
 
 const tf = (
@@ -291,6 +294,7 @@ export const FIRST_REAL_CURRICULUM_PACK = {
           "İkinci paragrafta “geniş alan” ve “karşılaştırma” ifadelerini ara.",
           0.45,
           "UNDERSTAND",
+          "RC_DETAIL",
         ),
         mc(
           "Mina’nın sunumundaki temel uyarı nedir?",
@@ -373,6 +377,7 @@ export const FIRST_REAL_CURRICULUM_PACK = {
           "Son paragraftaki “amaç, kanıt ve eksik” üçlüsüne bak.",
           0.6,
           "INFER",
+          "RC_INFERENCE",
         ),
         tf(
           "Metne göre en iddialı başlığa sahip haber mutlaka en güvenilir haberdir.",
@@ -509,6 +514,7 @@ export const FIRST_REAL_CURRICULUM_PACK = {
           "İkinci paragrafın sonundaki “gözlem saatleri” ifadesine bak.",
           0.6,
           "INFER",
+          "RC_INFERENCE",
         ),
         tf(
           "Öğrenciler birkaç günlük gözlemle bütün bahçedeki tozlaşmayı ölçtüklerini iddia etmiştir.",
