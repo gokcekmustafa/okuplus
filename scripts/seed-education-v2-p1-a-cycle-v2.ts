@@ -1627,8 +1627,26 @@ async function approvedRevisionGraphState(
     steps.length;
   if (existingCount === 0)
     return classifyApprovedRevisionGraphState({ existingCount, expectedCount, exact: false });
-  if (existingCount !== expectedCount)
+  if (existingCount !== expectedCount) {
+    console.error(
+      `CYCLE2_R3_GRAPH_COUNT_MISMATCH ${JSON.stringify({
+        expectedCount,
+        existingCount,
+        tableCounts: {
+          newQuestions: questions.length,
+          questionVersions: questionVersions.length,
+          templateVersions: templateVersions.length,
+          templateContents: templateContents.length,
+          templateQuestions: templateQuestions.length,
+          assessments: assessments.length,
+          paths: paths.length,
+          units: units.length,
+          steps: steps.length,
+        },
+      })}`,
+    );
     return classifyApprovedRevisionGraphState({ existingCount, expectedCount, exact: false });
+  }
 
   const skillByCode = new Map(
     [...APPROVED_CYCLE_2_QUESTION_REVISIONS].map((question) => [
@@ -1676,34 +1694,36 @@ async function approvedRevisionGraphState(
       assessment,
     ]),
   );
-  const exactQuestions = revision.questions.every((expected) => {
+  const questionChecks = revision.questions.map((expected) => {
+    let identityMatches = true;
     if (expected.isNewQuestionIdentity) {
       const question = questionById.get(expected.questionId);
-      if (
-        !question ||
-        question.contentId !== expected.contentId ||
-        question.position !== expected.position ||
-        question.type !== "MULTIPLE_CHOICE" ||
-        question.skillId !== skillByCode.get(expected.skillCode) ||
-        question.status !== "PUBLISHED"
-      )
-        return false;
+      identityMatches = Boolean(
+        question &&
+          question.contentId === expected.contentId &&
+          question.position === expected.position &&
+          question.type === "MULTIPLE_CHOICE" &&
+          question.skillId === skillByCode.get(expected.skillCode) &&
+          question.status === "PUBLISHED",
+      );
     }
     const version = questionVersionById.get(expected.questionVersionId);
-    return Boolean(
+    const versionMatches = Boolean(
       version &&
-      version.questionId === expected.questionId &&
-      version.contentVersionId === expected.contentVersionId &&
-      version.version === expected.questionVersion &&
-      version.prompt === expected.question.prompt &&
-      sameJson(version.options, expected.question.options) &&
-      sameJson(version.correctAnswer, approvedRevisionAnswer(expected.question)) &&
-      version.explanation === expected.question.explanation &&
-      version.hint === expected.question.hint &&
-      version.difficulty === expected.question.difficulty &&
-      version.status === "PUBLISHED",
+        version.questionId === expected.questionId &&
+        version.contentVersionId === expected.contentVersionId &&
+        version.version === expected.questionVersion &&
+        version.prompt === expected.question.prompt &&
+        sameJson(version.options, expected.question.options) &&
+        sameJson(version.correctAnswer, approvedRevisionAnswer(expected.question)) &&
+        version.explanation === expected.question.explanation &&
+        version.hint === expected.question.hint &&
+        version.difficulty === expected.question.difficulty &&
+        version.status === "PUBLISHED",
     );
+    return { key: expected.key, matches: identityMatches && versionMatches };
   });
+  const exactQuestions = questionChecks.every((check) => check.matches);
   const exactTemplateVersions = revision.exercises.every((expected) => {
     const actual = templateVersionById.get(expected.templateVersionId);
     return Boolean(
@@ -1731,9 +1751,22 @@ async function approvedRevisionGraphState(
       position: question.position,
     })),
   );
-  const exactTemplateQuestions = templateQuestions.every((actual) =>
-    expectedTemplateQuestions.some((expected) => sameJson(actual, expected)),
+  const questionKeyByVersionId = new Map(
+    revision.exercises.flatMap((exercise) =>
+      exercise.questions.map((question) => [
+        question.questionVersionId,
+        `${exercise.exercise.key}/${question.key}`,
+      ] as const),
+    ),
   );
+  const templateQuestionChecks = expectedTemplateQuestions.map((expected) => ({
+    key: questionKeyByVersionId.get(expected.questionVersionId) ?? "unknown-question",
+    matches:
+      templateQuestions.filter((actual) => sameJson(actual, expected)).length === 1,
+  }));
+  const exactTemplateQuestions =
+    templateQuestions.length === expectedTemplateQuestions.length &&
+    templateQuestionChecks.every((check) => check.matches);
   const expectedAssessment = EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments[0];
   const expectedAssessmentConfig = expectedAssessment
     ? approvedRevisionAssessmentConfig(expectedAssessment)
@@ -1824,6 +1857,29 @@ async function approvedRevisionGraphState(
     exactUnits &&
     exactSteps &&
     uniqueVersionKeys;
+  if (!exact) {
+    console.error(
+      `CYCLE2_R3_GRAPH_CHECK_MISMATCH ${JSON.stringify({
+        expectedCount,
+        existingCount,
+        checks: {
+          questions: exactQuestions,
+          templateVersions: exactTemplateVersions,
+          templateContents: exactTemplateContents,
+          templateQuestions: exactTemplateQuestions,
+          assessment: exactAssessment,
+          path: exactPath,
+          units: exactUnits,
+          steps: exactSteps,
+          uniqueVersionKeys,
+        },
+        questionKeys: questionChecks.filter((check) => !check.matches).map((check) => check.key),
+        templateQuestionKeys: templateQuestionChecks
+          .filter((check) => !check.matches)
+          .map((check) => check.key),
+      })}`,
+    );
+  }
   return classifyApprovedRevisionGraphState({ existingCount, expectedCount, exact });
 }
 
