@@ -1601,12 +1601,16 @@ async function approvedRevisionGraphState(
   const paths = mergeRowsById(pathsByCodeVersion, pathsById);
   const units = mergeRowsById(unitsById, unitsByPath);
   const steps = mergeRowsById(stepsById, stepsByUnit);
+  const templateQuestionCount = revision.exercises.reduce(
+    (total, exercise) => total + exercise.questions.length,
+    0,
+  );
   const expectedCount =
     newQuestionPlans.length +
     revision.questions.length +
     revision.exercises.length +
     revision.exercises.length +
-    revision.questions.length +
+    templateQuestionCount +
     EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments.length +
     1 +
     revision.unitIds.length +

@@ -103,6 +103,17 @@ describe("P1-A Cycle 2 provisioning contract", () => {
     expect(source).toContain("position: question.position,");
   });
 
+  it("counts every Cycle 2 R3 template-question link in the post-apply graph", async () => {
+    const source = await seedSource();
+    const graphCheck = source.slice(
+      source.indexOf("async function approvedRevisionGraphState("),
+      source.indexOf("async function createApprovedRevisionGraph("),
+    );
+    expect(graphCheck).toContain("const templateQuestionCount = revision.exercises.reduce(");
+    expect(graphCheck).toContain("total + exercise.questions.length");
+    expect(graphCheck).toContain("templateQuestionCount +");
+  });
+
   it("limits the explicit no-backup risk path to the exact approved R3 release", async () => {
     const source = await seedSource();
     expect(source).toContain(
