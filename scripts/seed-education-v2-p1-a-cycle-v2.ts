@@ -1803,8 +1803,9 @@ async function approvedRevisionGraphState(
       actual.status === "PUBLISHED",
     );
   });
-  const exactSteps = stepsSource.every(({ unit, step, index }) => {
+  const stepChecks = stepsSource.map(({ unit, step, index }) => {
     const actual = steps.find((item) => item.id === approvedRevisionStepId(step.key));
+    if (!actual) return { key: step.key, failures: ["missing"] };
     const exercise = step.exerciseKey ? exerciseByKey.get(step.exerciseKey) : undefined;
     const assessment = step.assessmentKey ? assessmentByKey.get(step.assessmentKey) : undefined;
     const skillCode =
@@ -1815,27 +1816,36 @@ async function approvedRevisionGraphState(
       ...(step.completionRule ?? {}),
       ...(prerequisites.length ? { prerequisiteStepIds: prerequisites } : {}),
     };
-    return Boolean(
-      actual &&
-      actual.tenantId === null &&
-      actual.unitId === approvedRevisionUnitId(unit.code) &&
-      actual.stableKey === `${EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID}:${step.key}` &&
-      actual.title === step.title &&
-      actual.position === index + 1 &&
-      actual.type === step.type &&
-      actual.status === "PUBLISHED" &&
-      actual.isActive &&
-      actual.prerequisiteStepId === (prerequisites[0] ?? null) &&
-      actual.contentVersionId ===
-        (step.contentKey ? contentVersionByKey.get(step.contentKey) : null) &&
-      actual.exerciseTemplateVersionId ===
-        (step.exerciseKey ? templateVersionByKey.get(step.exerciseKey) : null) &&
-      actual.assessmentId ===
-        (step.assessmentKey ? assessmentIdByKey.get(step.assessmentKey) : null) &&
-      actual.skillId === (skillCode ? skillByCode.get(skillCode) : undefined) &&
-      sameJson(actual.completionRule, expectedRule),
-    );
+    const checks = {
+      tenant: actual.tenantId === null,
+      unit: actual.unitId === approvedRevisionUnitId(unit.code),
+      stableKey: actual.stableKey === `${EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID}:${step.key}`,
+      title: actual.title === step.title,
+      position: actual.position === index + 1,
+      type: actual.type === step.type,
+      status: actual.status === "PUBLISHED",
+      active: actual.isActive,
+      prerequisite: actual.prerequisiteStepId === (prerequisites[0] ?? null),
+      contentVersion:
+        actual.contentVersionId ===
+        (step.contentKey ? contentVersionByKey.get(step.contentKey) : null),
+      templateVersion:
+        actual.exerciseTemplateVersionId ===
+        (step.exerciseKey ? templateVersionByKey.get(step.exerciseKey) : null),
+      assessment:
+        actual.assessmentId ===
+        (step.assessmentKey ? assessmentIdByKey.get(step.assessmentKey) : null),
+      skill: actual.skillId === (skillCode ? skillByCode.get(skillCode) : undefined),
+      completionRule: sameJson(actual.completionRule, expectedRule),
+    };
+    return {
+      key: step.key,
+      failures: Object.entries(checks)
+        .filter(([, matches]) => !matches)
+        .map(([check]) => check),
+    };
   });
+  const exactSteps = stepChecks.every((check) => check.failures.length === 0);
   const uniqueVersionKeys =
     questionVersions.length === revision.questions.length &&
     templateVersions.length === revision.exercises.length &&
@@ -1873,6 +1883,7 @@ async function approvedRevisionGraphState(
         templateQuestionKeys: templateQuestionChecks
           .filter((check) => !check.matches)
           .map((check) => check.key),
+        stepChecks: stepChecks.filter((check) => check.failures.length > 0),
       })}`,
     );
   }
