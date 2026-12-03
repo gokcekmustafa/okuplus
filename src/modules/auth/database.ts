@@ -74,7 +74,7 @@ export async function createAuthUser(
       ${input.displayName},
       ${input.passwordHash ?? null},
       ${input.phone ?? null},
-      ${input.emailVerifiedAt ?? null}
+      ${input.emailVerifiedAt ?? null}::timestamp(3)
     )
   `;
   const userId = rows[0]?.userId;
