@@ -130,9 +130,12 @@ describe("P1 transition foundation contracts", () => {
     );
 
     expect(nextP1CyclePathCode("EDUCATION_V2_P1_A_MEANING_STRUCTURE_G8_12")).toBe(
-      "EDUCATION_V2_P1_A_MEANING_STRUCTURE_CYCLE_2_G8_12",
+      "EDUCATION_V2_P1_A_MEANING_STRUCTURE_CYCLE_2_R3_G8_12",
     );
     expect(nextP1CyclePathCode("EDUCATION_V2_P1_A_MEANING_STRUCTURE_CYCLE_2_G8_12")).toBe(
+      "EDUCATION_V2_P1_A_MEANING_STRUCTURE_CYCLE_3_G8_12",
+    );
+    expect(nextP1CyclePathCode("EDUCATION_V2_P1_A_MEANING_STRUCTURE_CYCLE_2_R3_G8_12")).toBe(
       "EDUCATION_V2_P1_A_MEANING_STRUCTURE_CYCLE_3_G8_12",
     );
     expect(nextP1CyclePathCode("EDUCATION_V2_P1_A_MEANING_STRUCTURE_CYCLE_8_G8_12")).toBe(

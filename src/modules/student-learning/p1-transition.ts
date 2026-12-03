@@ -9,6 +9,7 @@ import {
   EDUCATION_V2_P1_A_PATH_CODE_PREFIX,
 } from "../../curriculum/education-v2-p1-a-program.js";
 import {
+  ALL_LEARNING_ROUTE_CYCLES,
   LEARNING_ROUTE_CYCLES,
   matchesLearningRouteGraph,
   nextLearningRouteCycle,
@@ -342,7 +343,7 @@ export async function resolveP1CycleTransitionStep(
   return withTenantContext(actor, async (tx) => {
     const currentPaths = await tx.learningPath.findMany({
       where: {
-        OR: LEARNING_ROUTE_CYCLES.map((cycle) => ({
+        OR: ALL_LEARNING_ROUTE_CYCLES.map((cycle) => ({
           code: cycle.pathCode,
           version: cycle.version,
         })),

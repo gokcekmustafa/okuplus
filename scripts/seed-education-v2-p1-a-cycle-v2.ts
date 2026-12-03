@@ -28,6 +28,28 @@ import {
   p1ACycleV2StepId,
   p1ACycleV2UnitId,
 } from "../src/curriculum/education-v2-p1-a-cycle-v2-program.js";
+import {
+  APPROVED_CYCLE_2_QUESTION_REVISIONS,
+  APPROVED_CYCLE_2_SKILL_IDENTITY_CHANGES,
+  classifyApprovedRevisionGraphState,
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID,
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_MANIFEST,
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PATH_CODE,
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM,
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_VERSION,
+  EXCLUDED_UNAPPROVED_CYCLE_2_OPTION_KEYS,
+  isEducationV2P1ACycleV2ApprovedRevisionProductionAssignmentEnabled,
+  approvedRevisionAssessmentId,
+  approvedRevisionPathId,
+  approvedRevisionQuestionIdentityForKey,
+  approvedRevisionQuestionVersionForKey,
+  approvedRevisionQuestionVersionNumber,
+  approvedRevisionStepId,
+  approvedRevisionTemplateVersionId,
+  approvedRevisionUnitId,
+  validateEducationV2P1ACycleV2ApprovedRevision,
+  shouldCreateApprovedRevisionGraph,
+} from "../src/curriculum/education-v2-p1-a-cycle-v2-approved-revision.js";
 import { buildSeedLearningSkillContext } from "../src/curriculum/learning-step-skill-link.js";
 import {
   compareContentSkillLinks,
@@ -38,6 +60,7 @@ import {
 
 const args = new Set(process.argv.slice(2));
 const dryRun = !args.has("--apply") || args.has("--dry-run");
+const approvedRevisionV3Mode = args.has("--approved-revision-v3");
 const TARGET_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_ENVIRONMENT";
 const DATABASE_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_DATABASE_URL";
 const PRODUCTION_DATABASE_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_DATABASE_URL";
@@ -47,8 +70,9 @@ const PRODUCTION_RELEASE_ID_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_RELEASE
 const PRODUCTION_APPROVAL_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_APPROVAL";
 const APPROVED_FINGERPRINT_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_TARGET_FINGERPRINT";
 const PRODUCTION_BACKUP_CONFIRMATION_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_BACKUP_CONFIRMATION";
-const PRODUCTION_CONFIRMATION =
-  "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_EDITORIAL_RELEASE";
+const PRODUCTION_CONFIRMATION = approvedRevisionV3Mode
+  ? "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_PRODUCTION_RELEASE"
+  : "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_EDITORIAL_RELEASE";
 const BACKUP_CONFIRMATION = "I_HAVE_VERIFIED_PRODUCTION_BACKUP_AND_ROLLBACK";
 
 type TargetEnvironment = "TEST" | "PRODUCTION";
@@ -856,6 +880,1157 @@ async function createLearningPath(tx: Prisma.TransactionClient): Promise<void> {
   }
 }
 
+type ApprovedRevisionQuestion = (typeof APPROVED_CYCLE_2_QUESTION_REVISIONS)[number];
+type ApprovedRevisionQuestionPlan = {
+  key: string;
+  exerciseKey: string;
+  position: number;
+  contentKey: string;
+  contentId: string;
+  contentVersionId: string;
+  questionId: string;
+  questionVersionId: string;
+  questionVersion: number;
+  skillCode: string;
+  previousSkillCode: string;
+  skillId: string;
+  isNewQuestionIdentity: boolean;
+  question: Program["exercises"][number]["questions"][number];
+};
+type ApprovedRevisionExercisePlan = {
+  exercise: Program["exercises"][number];
+  contentId: string;
+  contentVersionId: string;
+  templateId: string;
+  templateVersionId: string;
+  config: TrainingExerciseVersionConfig;
+  questions: Array<{
+    key: string;
+    questionId: string;
+    questionVersionId: string;
+    position: number;
+    approvedRevision?: ApprovedRevisionQuestionPlan;
+  }>;
+};
+type ApprovedRevisionPlan = {
+  questions: ApprovedRevisionQuestionPlan[];
+  exercises: ApprovedRevisionExercisePlan[];
+  pathId: string;
+  unitIds: string[];
+  stepIds: string[];
+};
+type RevisionGraphState = "MISSING" | "EXISTING" | "CONFLICT";
+
+function approvedRevisionPlanRecords(
+  skills: Array<{ id: string; code: string }>,
+): ApprovedRevisionPlan {
+  const skillByCode = new Map(skills.map((skill) => [skill.code, skill.id]));
+  const approvedByKey = new Map<string, ApprovedRevisionQuestion>(
+    APPROVED_CYCLE_2_QUESTION_REVISIONS.map((item) => [item.key, item]),
+  );
+  const approvedQuestions: ApprovedRevisionQuestionPlan[] = [];
+  const exercises: ApprovedRevisionExercisePlan[] = [];
+
+  for (const exercise of EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.exercises) {
+    const content = EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.content.find(
+      (candidate) => candidate.key === exercise.contentKey,
+    );
+    if (!content) fail(`Cycle 2 revision content bulunamadı: ${exercise.contentKey}`);
+    const contentId = p1ACycleV2Id("content", content.key);
+    const contentVersionId = p1ACycleV2ContentVersionId(content.key);
+    const questions = exercise.questions.map((question, index) => {
+      const approved = approvedByKey.get(question.key);
+      if (!approved) {
+        return {
+          key: question.key,
+          questionId: p1ACycleV2QuestionId(exercise.key, question.key),
+          questionVersionId: p1ACycleV2QuestionVersionId(exercise.key, question.key),
+          position: index + 1,
+        };
+      }
+      const skillId = skillByCode.get(approved.skillCode);
+      if (!skillId) fail(`Cycle 2 approved revision skill bulunamadı: ${approved.skillCode}`);
+      const isNewQuestionIdentity = Object.hasOwn(
+        APPROVED_CYCLE_2_SKILL_IDENTITY_CHANGES,
+        approved.key,
+      );
+      const questionId = approvedRevisionQuestionIdentityForKey(exercise.key, question.key);
+      const questionVersionId = approvedRevisionQuestionVersionForKey(exercise.key, question.key);
+      const questionVersion = approvedRevisionQuestionVersionNumber(question.key);
+      if (
+        questionId !== approved.questionId ||
+        questionVersionId !== approved.questionVersionId ||
+        questionVersion !== approved.questionVersion
+      ) {
+        fail(`Cycle 2 revision sürüm kimliği kaynakla çelişiyor: ${question.key}`);
+      }
+      const plan: ApprovedRevisionQuestionPlan = {
+        key: approved.key,
+        exerciseKey: approved.exerciseKey,
+        position: approved.position,
+        contentKey: approved.contentKey,
+        contentId: approved.contentId,
+        contentVersionId: approved.contentVersionId,
+        questionId,
+        questionVersionId,
+        questionVersion,
+        skillCode: approved.skillCode,
+        previousSkillCode: approved.previousSkillCode,
+        skillId,
+        isNewQuestionIdentity,
+        question: approved.question,
+      };
+      approvedQuestions.push(plan);
+      return {
+        key: question.key,
+        questionId: plan.questionId,
+        questionVersionId: plan.questionVersionId,
+        position: plan.position,
+        approvedRevision: plan,
+      };
+    });
+    exercises.push({
+      exercise,
+      contentId,
+      contentVersionId,
+      templateId: p1ACycleV2TemplateId(exercise.key),
+      templateVersionId: approvedRevisionTemplateVersionId(exercise.key),
+      config: runtimeVersionConfig(exercise),
+      questions,
+    });
+  }
+
+  const stepKeys = EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.path.units.flatMap((unit) =>
+    unit.steps.map((step) => step.key),
+  );
+  return {
+    questions: approvedQuestions,
+    exercises,
+    pathId: approvedRevisionPathId(),
+    unitIds: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.path.units.map((unit) =>
+      approvedRevisionUnitId(unit.code),
+    ),
+    stepIds: stepKeys.map(approvedRevisionStepId),
+  };
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return canonicalJson(left) === canonicalJson(right);
+}
+
+function mergeRowsById<T extends { id: string }>(...collections: T[][]): T[] {
+  return [...new Map(collections.flat().map((item) => [item.id, item])).values()];
+}
+
+function approvedRevisionAnswer(
+  question: ApprovedRevisionQuestionPlan["question"],
+): Prisma.InputJsonValue {
+  return answerFor(question);
+}
+
+function approvedRevisionAssessmentConfig(
+  assessment: Program["assessments"][number],
+): Prisma.InputJsonValue {
+  const exercise = EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.exercises.find(
+    (candidate) => candidate.key === assessment.templateExerciseKey,
+  );
+  if (!exercise) fail(`Cycle 2 revision assessment template bulunamadı: ${assessment.key}`);
+  return {
+    programId: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID,
+    templateId: p1ACycleV2TemplateId(exercise.key),
+    templateVersionId: approvedRevisionTemplateVersionId(exercise.key),
+    questionCount: assessment.config.questionCount,
+    minimumScorableCount: assessment.config.minimumScorableCount,
+    minimumAnsweredCount: assessment.config.minimumAnsweredCount,
+    completionMinimumScore: assessment.config.completionMinimumScore,
+  };
+}
+
+async function approvedRevisionBaseReady(
+  tx: Prisma.TransactionClient,
+  skills: Array<{ id: string; code: string }>,
+): Promise<boolean> {
+  const baseProgram = EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM;
+  const allBaseQuestions = baseProgram.exercises.flatMap((exercise) =>
+    exercise.questions.map((question, index) => ({
+      exerciseKey: exercise.key,
+      question,
+      position: index + 1,
+      questionId: p1ACycleV2QuestionId(exercise.key, question.key),
+      questionVersionId: p1ACycleV2QuestionVersionId(exercise.key, question.key),
+      contentId: p1ACycleV2Id(
+        "content",
+        baseProgram.content.find((content) => content.key === exercise.contentKey)!.key,
+      ),
+      contentVersionId: p1ACycleV2ContentVersionId(
+        baseProgram.content.find((content) => content.key === exercise.contentKey)!.key,
+      ),
+      legacySkillCode:
+        (
+          APPROVED_CYCLE_2_SKILL_IDENTITY_CHANGES as Record<
+            string,
+            { previousSkillCode: string; approvedSkillCode: string }
+          >
+        )[question.key]?.previousSkillCode ??
+        question.skillCode ??
+        exercise.skillCode,
+    })),
+  );
+  const contentIds = baseProgram.content.map((content) => p1ACycleV2Id("content", content.key));
+  const contentVersionIds = baseProgram.content.map((content) =>
+    p1ACycleV2ContentVersionId(content.key),
+  );
+  const baseTemplateIds = baseProgram.exercises.map((exercise) =>
+    p1ACycleV2TemplateId(exercise.key),
+  );
+  const baseTemplateVersionIds = baseProgram.exercises.map((exercise) =>
+    p1ACycleV2TemplateVersionId(exercise.key),
+  );
+  const baseAssessmentIds = baseProgram.assessments.map((assessment) =>
+    p1ACycleV2AssessmentId(assessment.key),
+  );
+  const basePathId = p1ACycleV2Id("path", baseProgram.path.code);
+  const baseUnits = baseProgram.path.units.map((unit) => ({
+    ...unit,
+    id: p1ACycleV2UnitId(unit.code),
+  }));
+  const baseSteps = baseProgram.path.units.flatMap((unit) =>
+    unit.steps.map((step) => ({ ...step, unitCode: unit.code, id: p1ACycleV2StepId(step.key) })),
+  );
+  const [
+    contents,
+    contentVersions,
+    templates,
+    templateVersions,
+    templateContents,
+    templateQuestions,
+    questions,
+    questionVersions,
+    assessments,
+    paths,
+    units,
+    steps,
+  ] = await Promise.all([
+    tx.content.findMany({
+      where: { id: { in: contentIds } },
+      select: { id: true, tenantId: true, status: true, currentVersionId: true },
+    }),
+    tx.contentVersion.findMany({
+      where: { id: { in: contentVersionIds } },
+      select: { id: true, contentId: true, status: true },
+    }),
+    tx.exerciseTemplate.findMany({
+      where: { id: { in: baseTemplateIds } },
+      select: { id: true, tenantId: true, status: true },
+    }),
+    tx.exerciseTemplateVersion.findMany({
+      where: { id: { in: baseTemplateVersionIds } },
+      select: { id: true, templateId: true, version: true, status: true },
+    }),
+    tx.exerciseTemplateVersionContent.findMany({
+      where: { templateVersionId: { in: baseTemplateVersionIds } },
+      select: { templateVersionId: true, contentVersionId: true, position: true },
+    }),
+    tx.exerciseTemplateVersionQuestion.findMany({
+      where: { templateVersionId: { in: baseTemplateVersionIds } },
+      select: {
+        templateVersionId: true,
+        questionVersionId: true,
+        questionId: true,
+        position: true,
+      },
+    }),
+    tx.question.findMany({
+      where: { id: { in: allBaseQuestions.map((item) => item.questionId) } },
+      select: {
+        id: true,
+        contentId: true,
+        position: true,
+        type: true,
+        skillId: true,
+        status: true,
+        skill: { select: { code: true } },
+      },
+    }),
+    tx.questionVersion.findMany({
+      where: { id: { in: allBaseQuestions.map((item) => item.questionVersionId) } },
+      select: { id: true, questionId: true, contentVersionId: true, version: true, status: true },
+    }),
+    tx.assessment.findMany({
+      where: { id: { in: baseAssessmentIds } },
+      select: { id: true, tenantId: true, status: true },
+    }),
+    tx.learningPath.findMany({
+      where: { id: basePathId },
+      select: {
+        id: true,
+        tenantId: true,
+        code: true,
+        area: true,
+        levelId: true,
+        version: true,
+        status: true,
+      },
+    }),
+    tx.learningUnit.findMany({
+      where: { id: { in: baseUnits.map((unit) => unit.id) } },
+      select: { id: true, tenantId: true, pathId: true, code: true, position: true, status: true },
+    }),
+    tx.learningStep.findMany({
+      where: { id: { in: baseSteps.map((step) => step.id) } },
+      select: {
+        id: true,
+        tenantId: true,
+        unitId: true,
+        stableKey: true,
+        position: true,
+        type: true,
+        status: true,
+        isActive: true,
+        prerequisiteStepId: true,
+        contentVersionId: true,
+        exerciseTemplateVersionId: true,
+        assessmentId: true,
+      },
+    }),
+  ]);
+  if (
+    contents.length !== contentIds.length ||
+    contentVersions.length !== contentVersionIds.length ||
+    templates.length !== baseTemplateIds.length ||
+    templateVersions.length !== baseTemplateVersionIds.length ||
+    templateContents.length !== baseTemplateVersionIds.length ||
+    templateQuestions.length !== allBaseQuestions.length ||
+    questions.length !== allBaseQuestions.length ||
+    questionVersions.length !== allBaseQuestions.length ||
+    assessments.length !== baseAssessmentIds.length ||
+    paths.length !== 1 ||
+    units.length !== baseUnits.length ||
+    steps.length !== baseSteps.length
+  )
+    return false;
+
+  const skillCodeById = new Map(skills.map((skill) => [skill.id, skill.code]));
+  const contentById = new Map(contents.map((item) => [item.id, item]));
+  const contentVersionById = new Map(contentVersions.map((item) => [item.id, item]));
+  const templateById = new Map(templates.map((item) => [item.id, item]));
+  const templateVersionById = new Map(templateVersions.map((item) => [item.id, item]));
+  const questionById = new Map(questions.map((item) => [item.id, item]));
+  const questionVersionById = new Map(questionVersions.map((item) => [item.id, item]));
+  const unitById = new Map(units.map((item) => [item.id, item]));
+  const stepById = new Map(steps.map((item) => [item.id, item]));
+  const expectedPreviousStepId = new Map(
+    baseSteps.map((step) => [
+      step.key,
+      step.prerequisiteStepKeys?.[0] ? p1ACycleV2StepId(step.prerequisiteStepKeys[0]) : null,
+    ]),
+  );
+  const baseContentVersionByKey = new Map(
+    baseProgram.content.map((content) => [content.key, p1ACycleV2ContentVersionId(content.key)]),
+  );
+  const baseTemplateVersionByKey = new Map(
+    baseProgram.exercises.map((exercise) => [
+      exercise.key,
+      p1ACycleV2TemplateVersionId(exercise.key),
+    ]),
+  );
+  const baseAssessmentByKey = new Map(
+    baseProgram.assessments.map((assessment) => [
+      assessment.key,
+      p1ACycleV2AssessmentId(assessment.key),
+    ]),
+  );
+  const path = paths[0]!;
+  return (
+    contents.every(
+      (item) =>
+        item.tenantId === null &&
+        item.status === "PUBLISHED" &&
+        item.currentVersionId ===
+          contentVersionIds.find((id) => contentVersionById.get(id)?.contentId === item.id),
+    ) &&
+    contentVersions.every(
+      (item) =>
+        item.status === "PUBLISHED" && contentById.get(item.contentId)?.id === item.contentId,
+    ) &&
+    templates.every((item) => item.tenantId === null && item.status === "PUBLISHED") &&
+    templateVersions.every((item) => {
+      const expected = baseProgram.exercises.find(
+        (exercise) => p1ACycleV2TemplateVersionId(exercise.key) === item.id,
+      );
+      return (
+        item.status === "PUBLISHED" &&
+        item.version === 1 &&
+        Boolean(expected) &&
+        item.templateId === p1ACycleV2TemplateId(expected!.key)
+      );
+    }) &&
+    templateContents.every((item) => {
+      const exercise = baseProgram.exercises.find(
+        (candidate) => p1ACycleV2TemplateVersionId(candidate.key) === item.templateVersionId,
+      );
+      const content =
+        exercise && baseProgram.content.find((candidate) => candidate.key === exercise.contentKey);
+      return Boolean(
+        content &&
+        item.contentVersionId === p1ACycleV2ContentVersionId(content.key) &&
+        item.position === 0,
+      );
+    }) &&
+    assessments.every((item) => item.tenantId === null && item.status === "PUBLISHED") &&
+    path.id === basePathId &&
+    path.tenantId === null &&
+    path.code === baseProgram.path.code &&
+    path.area === "READING_COMPREHENSION" &&
+    path.levelId === null &&
+    path.version === EDUCATION_V2_P1_A_CYCLE_V2_VERSION &&
+    path.status === "PUBLISHED" &&
+    baseUnits.every((expected) => {
+      const actual = units.find((item) => item.id === expected.id);
+      return (
+        actual?.tenantId === null &&
+        actual.pathId === basePathId &&
+        actual.code === expected.code &&
+        actual.position === expected.position &&
+        actual.status === "PUBLISHED"
+      );
+    }) &&
+    allBaseQuestions.every((expected) => {
+      const question = questionById.get(expected.questionId);
+      const version = questionVersionById.get(expected.questionVersionId);
+      return (
+        question?.status === "PUBLISHED" &&
+        question.contentId === expected.contentId &&
+        question.position === expected.position &&
+        question.type === "MULTIPLE_CHOICE" &&
+        skillCodeById.get(question.skillId ?? "") === expected.legacySkillCode &&
+        version?.questionId === expected.questionId &&
+        version.contentVersionId === expected.contentVersionId &&
+        version.version === 1 &&
+        version.status === "PUBLISHED"
+      );
+    }) &&
+    templateQuestions.every((item) => {
+      const expected = allBaseQuestions.find(
+        (candidate) => candidate.questionVersionId === item.questionVersionId,
+      );
+      const exercise = baseProgram.exercises.find(
+        (candidate) => candidate.key === expected?.exerciseKey,
+      );
+      return Boolean(
+        expected &&
+        exercise &&
+        item.templateVersionId === p1ACycleV2TemplateVersionId(exercise.key) &&
+        item.questionId === expected.questionId &&
+        item.position === expected.position,
+      );
+    }) &&
+    steps.every((item) => {
+      const expected = baseSteps.find((candidate) => candidate.id === item.id);
+      const unit = expected
+        ? baseUnits.find((candidate) => candidate.code === expected.unitCode)
+        : undefined;
+      const exerciseKey = expected?.exerciseKey;
+      const assessmentKey = expected?.assessmentKey;
+      return Boolean(
+        expected &&
+        unit &&
+        item.tenantId === null &&
+        item.unitId === unit.id &&
+        item.stableKey === `${EDUCATION_V2_P1_A_CYCLE_V2_ID}:${expected.key}` &&
+        item.position === unit.steps.findIndex((candidate) => candidate.key === expected.key) + 1 &&
+        item.type === expected.type &&
+        item.status === "PUBLISHED" &&
+        item.isActive &&
+        item.prerequisiteStepId === expectedPreviousStepId.get(expected.key) &&
+        item.contentVersionId ===
+          (expected.contentKey ? baseContentVersionByKey.get(expected.contentKey) : null) &&
+        item.exerciseTemplateVersionId ===
+          (exerciseKey ? baseTemplateVersionByKey.get(exerciseKey) : null) &&
+        item.assessmentId === (assessmentKey ? baseAssessmentByKey.get(assessmentKey) : null),
+      );
+    }) &&
+    templateVersionById.size === baseTemplateVersionIds.length
+  );
+}
+
+async function approvedRevisionGraphState(
+  tx: Prisma.TransactionClient,
+  revision: ApprovedRevisionPlan,
+): Promise<RevisionGraphState> {
+  const newQuestionPlans = revision.questions.filter((question) => question.isNewQuestionIdentity);
+  const questionVersionConditions = revision.questions.map((question) => ({
+    questionId: question.questionId,
+    version: question.questionVersion,
+  }));
+  const templateVersionConditions = revision.exercises.map((exercise) => ({
+    templateId: exercise.templateId,
+    version: 2,
+  }));
+  const [
+    questions,
+    questionVersionsByUniqueKey,
+    questionVersionsById,
+    templateVersionsByUniqueKey,
+    templateVersionsById,
+    templateContents,
+    templateQuestions,
+    assessments,
+    pathsByCodeVersion,
+    pathsById,
+    unitsById,
+    unitsByPath,
+    stepsById,
+    stepsByUnit,
+  ] = await Promise.all([
+    tx.question.findMany({
+      where: { id: { in: newQuestionPlans.map((question) => question.questionId) } },
+      select: {
+        id: true,
+        contentId: true,
+        position: true,
+        type: true,
+        skillId: true,
+        status: true,
+      },
+    }),
+    tx.questionVersion.findMany({
+      where: { OR: questionVersionConditions },
+      select: {
+        id: true,
+        questionId: true,
+        contentVersionId: true,
+        version: true,
+        prompt: true,
+        options: true,
+        correctAnswer: true,
+        explanation: true,
+        hint: true,
+        difficulty: true,
+        status: true,
+      },
+    }),
+    tx.questionVersion.findMany({
+      where: { id: { in: revision.questions.map((question) => question.questionVersionId) } },
+      select: {
+        id: true,
+        questionId: true,
+        contentVersionId: true,
+        version: true,
+        prompt: true,
+        options: true,
+        correctAnswer: true,
+        explanation: true,
+        hint: true,
+        difficulty: true,
+        status: true,
+      },
+    }),
+    tx.exerciseTemplateVersion.findMany({
+      where: { OR: templateVersionConditions },
+      select: { id: true, templateId: true, version: true, config: true, status: true },
+    }),
+    tx.exerciseTemplateVersion.findMany({
+      where: { id: { in: revision.exercises.map((exercise) => exercise.templateVersionId) } },
+      select: { id: true, templateId: true, version: true, config: true, status: true },
+    }),
+    tx.exerciseTemplateVersionContent.findMany({
+      where: {
+        templateVersionId: { in: revision.exercises.map((exercise) => exercise.templateVersionId) },
+      },
+      select: { templateVersionId: true, contentVersionId: true, position: true },
+    }),
+    tx.exerciseTemplateVersionQuestion.findMany({
+      where: {
+        templateVersionId: { in: revision.exercises.map((exercise) => exercise.templateVersionId) },
+      },
+      select: {
+        templateVersionId: true,
+        questionVersionId: true,
+        questionId: true,
+        position: true,
+      },
+    }),
+    tx.assessment.findMany({
+      where: {
+        id: {
+          in: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments.map((item) =>
+            approvedRevisionAssessmentId(item.key),
+          ),
+        },
+      },
+      select: { id: true, tenantId: true, title: true, type: true, config: true, status: true },
+    }),
+    tx.learningPath.findMany({
+      where: {
+        code: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PATH_CODE,
+        version: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_VERSION,
+      },
+      select: {
+        id: true,
+        tenantId: true,
+        code: true,
+        title: true,
+        area: true,
+        levelId: true,
+        version: true,
+        status: true,
+      },
+    }),
+    tx.learningPath.findMany({
+      where: { id: revision.pathId },
+      select: {
+        id: true,
+        tenantId: true,
+        code: true,
+        title: true,
+        area: true,
+        levelId: true,
+        version: true,
+        status: true,
+      },
+    }),
+    tx.learningUnit.findMany({
+      where: { id: { in: revision.unitIds } },
+      select: {
+        id: true,
+        tenantId: true,
+        pathId: true,
+        code: true,
+        title: true,
+        position: true,
+        status: true,
+      },
+    }),
+    tx.learningUnit.findMany({
+      where: { pathId: revision.pathId },
+      select: {
+        id: true,
+        tenantId: true,
+        pathId: true,
+        code: true,
+        title: true,
+        position: true,
+        status: true,
+      },
+    }),
+    tx.learningStep.findMany({
+      where: { id: { in: revision.stepIds } },
+      select: {
+        id: true,
+        tenantId: true,
+        unitId: true,
+        stableKey: true,
+        title: true,
+        position: true,
+        type: true,
+        status: true,
+        isActive: true,
+        prerequisiteStepId: true,
+        contentVersionId: true,
+        exerciseTemplateVersionId: true,
+        assessmentId: true,
+        skillId: true,
+        completionRule: true,
+      },
+    }),
+    tx.learningStep.findMany({
+      where: { unitId: { in: revision.unitIds } },
+      select: {
+        id: true,
+        tenantId: true,
+        unitId: true,
+        stableKey: true,
+        title: true,
+        position: true,
+        type: true,
+        status: true,
+        isActive: true,
+        prerequisiteStepId: true,
+        contentVersionId: true,
+        exerciseTemplateVersionId: true,
+        assessmentId: true,
+        skillId: true,
+        completionRule: true,
+      },
+    }),
+  ]);
+  const questionVersions = mergeRowsById(questionVersionsByUniqueKey, questionVersionsById);
+  const templateVersions = mergeRowsById(templateVersionsByUniqueKey, templateVersionsById);
+  const paths = mergeRowsById(pathsByCodeVersion, pathsById);
+  const units = mergeRowsById(unitsById, unitsByPath);
+  const steps = mergeRowsById(stepsById, stepsByUnit);
+  const expectedCount =
+    newQuestionPlans.length +
+    revision.questions.length +
+    revision.exercises.length +
+    revision.exercises.length +
+    revision.questions.length +
+    EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments.length +
+    1 +
+    revision.unitIds.length +
+    revision.stepIds.length;
+  const existingCount =
+    questions.length +
+    questionVersions.length +
+    templateVersions.length +
+    templateContents.length +
+    templateQuestions.length +
+    assessments.length +
+    paths.length +
+    units.length +
+    steps.length;
+  if (existingCount === 0)
+    return classifyApprovedRevisionGraphState({ existingCount, expectedCount, exact: false });
+  if (existingCount !== expectedCount)
+    return classifyApprovedRevisionGraphState({ existingCount, expectedCount, exact: false });
+
+  const skillByCode = new Map(
+    [...APPROVED_CYCLE_2_QUESTION_REVISIONS].map((question) => [
+      question.skillCode,
+      question.skillId,
+    ]),
+  );
+  const questionById = new Map(questions.map((question) => [question.id, question]));
+  const questionVersionById = new Map(questionVersions.map((version) => [version.id, version]));
+  const templateVersionById = new Map(templateVersions.map((version) => [version.id, version]));
+  const path = paths[0];
+  const stepsSource = EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.path.units.flatMap(
+    (unit) => unit.steps.map((step, index) => ({ unit, step, index })),
+  );
+  const stepIdByKey = new Map(
+    stepsSource.map(({ step }) => [step.key, approvedRevisionStepId(step.key)]),
+  );
+  const contentVersionByKey = new Map(
+    EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.content.map((content) => [
+      content.key,
+      p1ACycleV2ContentVersionId(content.key),
+    ]),
+  );
+  const templateVersionByKey = new Map(
+    revision.exercises.map((exercise) => [exercise.exercise.key, exercise.templateVersionId]),
+  );
+  const assessmentIdByKey = new Map(
+    EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments.map((assessment) => [
+      assessment.key,
+      approvedRevisionAssessmentId(assessment.key),
+    ]),
+  );
+  const contentSkillByKey = new Map(
+    EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.content.map((content) => [
+      content.key,
+      content.skillCode,
+    ]),
+  );
+  const exerciseByKey = new Map(
+    revision.exercises.map((exercise) => [exercise.exercise.key, exercise]),
+  );
+  const assessmentByKey = new Map(
+    EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments.map((assessment) => [
+      assessment.key,
+      assessment,
+    ]),
+  );
+  const exactQuestions = revision.questions.every((expected) => {
+    if (expected.isNewQuestionIdentity) {
+      const question = questionById.get(expected.questionId);
+      if (
+        !question ||
+        question.contentId !== expected.contentId ||
+        question.position !== expected.position ||
+        question.type !== "MULTIPLE_CHOICE" ||
+        question.skillId !== skillByCode.get(expected.skillCode) ||
+        question.status !== "PUBLISHED"
+      )
+        return false;
+    }
+    const version = questionVersionById.get(expected.questionVersionId);
+    return Boolean(
+      version &&
+      version.questionId === expected.questionId &&
+      version.contentVersionId === expected.contentVersionId &&
+      version.version === expected.questionVersion &&
+      version.prompt === expected.question.prompt &&
+      sameJson(version.options, expected.question.options) &&
+      sameJson(version.correctAnswer, approvedRevisionAnswer(expected.question)) &&
+      version.explanation === expected.question.explanation &&
+      version.hint === expected.question.hint &&
+      version.difficulty === expected.question.difficulty &&
+      version.status === "PUBLISHED",
+    );
+  });
+  const exactTemplateVersions = revision.exercises.every((expected) => {
+    const actual = templateVersionById.get(expected.templateVersionId);
+    return Boolean(
+      actual &&
+      actual.id === expected.templateVersionId &&
+      actual.templateId === expected.templateId &&
+      actual.version === 2 &&
+      actual.status === "PUBLISHED" &&
+      sameJson(actual.config, expected.config),
+    );
+  });
+  const expectedTemplateContents = revision.exercises.map((exercise) => ({
+    templateVersionId: exercise.templateVersionId,
+    contentVersionId: exercise.contentVersionId,
+    position: 0,
+  }));
+  const exactTemplateContents = templateContents.every((actual) =>
+    expectedTemplateContents.some((expected) => sameJson(actual, expected)),
+  );
+  const expectedTemplateQuestions = revision.exercises.flatMap((exercise) =>
+    exercise.questions.map((question) => ({
+      templateVersionId: exercise.templateVersionId,
+      questionVersionId: question.questionVersionId,
+      questionId: question.questionId,
+      position: question.position,
+    })),
+  );
+  const exactTemplateQuestions = templateQuestions.every((actual) =>
+    expectedTemplateQuestions.some((expected) => sameJson(actual, expected)),
+  );
+  const expectedAssessment = EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments[0];
+  const expectedAssessmentConfig = expectedAssessment
+    ? approvedRevisionAssessmentConfig(expectedAssessment)
+    : null;
+  const exactAssessment =
+    assessments.length === 1 &&
+    Boolean(
+      expectedAssessment &&
+      assessments[0] &&
+      assessments[0].id === approvedRevisionAssessmentId(expectedAssessment.key) &&
+      assessments[0].tenantId === null &&
+      assessments[0].title === expectedAssessment.title &&
+      assessments[0].type === "DIAGNOSTIC" &&
+      assessments[0].status === "PUBLISHED" &&
+      sameJson(assessments[0].config, expectedAssessmentConfig),
+    );
+  const pathSource = EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.path;
+  const exactPath = Boolean(
+    path &&
+    path.id === revision.pathId &&
+    path.tenantId === null &&
+    path.code === pathSource.code &&
+    path.title === pathSource.title &&
+    path.area === "READING_COMPREHENSION" &&
+    path.levelId === null &&
+    path.version === EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_VERSION &&
+    path.status === "PUBLISHED",
+  );
+  const exactUnits = pathSource.units.every((expected) => {
+    const actual = units.find((item) => item.id === approvedRevisionUnitId(expected.code));
+    return Boolean(
+      actual &&
+      actual.tenantId === null &&
+      actual.pathId === revision.pathId &&
+      actual.code === expected.code &&
+      actual.title === expected.title &&
+      actual.position === expected.position &&
+      actual.status === "PUBLISHED",
+    );
+  });
+  const exactSteps = stepsSource.every(({ unit, step, index }) => {
+    const actual = steps.find((item) => item.id === approvedRevisionStepId(step.key));
+    const exercise = step.exerciseKey ? exerciseByKey.get(step.exerciseKey) : undefined;
+    const assessment = step.assessmentKey ? assessmentByKey.get(step.assessmentKey) : undefined;
+    const skillCode =
+      (step.contentKey && contentSkillByKey.get(step.contentKey)) ||
+      (exercise && contentSkillByKey.get(exercise.exercise.contentKey));
+    const prerequisites = (step.prerequisiteStepKeys ?? []).map((key) => stepIdByKey.get(key));
+    const expectedRule = {
+      ...(step.completionRule ?? {}),
+      ...(prerequisites.length ? { prerequisiteStepIds: prerequisites } : {}),
+    };
+    return Boolean(
+      actual &&
+      actual.tenantId === null &&
+      actual.unitId === approvedRevisionUnitId(unit.code) &&
+      actual.stableKey === `${EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID}:${step.key}` &&
+      actual.title === step.title &&
+      actual.position === index + 1 &&
+      actual.type === step.type &&
+      actual.status === "PUBLISHED" &&
+      actual.isActive &&
+      actual.prerequisiteStepId === (prerequisites[0] ?? null) &&
+      actual.contentVersionId ===
+        (step.contentKey ? contentVersionByKey.get(step.contentKey) : null) &&
+      actual.exerciseTemplateVersionId ===
+        (step.exerciseKey ? templateVersionByKey.get(step.exerciseKey) : null) &&
+      actual.assessmentId ===
+        (step.assessmentKey ? assessmentIdByKey.get(step.assessmentKey) : null) &&
+      actual.skillId === (skillCode ? skillByCode.get(skillCode) : undefined) &&
+      sameJson(actual.completionRule, expectedRule),
+    );
+  });
+  const uniqueVersionKeys =
+    questionVersions.length === revision.questions.length &&
+    templateVersions.length === revision.exercises.length &&
+    new Set(revision.questions.map((question) => question.questionVersionId)).size ===
+      revision.questions.length &&
+    new Set(revision.exercises.map((exercise) => exercise.templateVersionId)).size ===
+      revision.exercises.length;
+  const exact =
+    exactQuestions &&
+    exactTemplateVersions &&
+    exactTemplateContents &&
+    exactTemplateQuestions &&
+    exactAssessment &&
+    exactPath &&
+    exactUnits &&
+    exactSteps &&
+    uniqueVersionKeys;
+  return classifyApprovedRevisionGraphState({ existingCount, expectedCount, exact });
+}
+
+async function createApprovedRevisionGraph(
+  tx: Prisma.TransactionClient,
+  revision: ApprovedRevisionPlan,
+  skills: Array<{ id: string; code: string }>,
+): Promise<void> {
+  const skillByCode = new Map(skills.map((skill) => [skill.code, skill.id]));
+  const publishedAt = new Date();
+  const newQuestions = revision.questions.filter((question) => question.isNewQuestionIdentity);
+  for (const question of newQuestions) {
+    await tx.question.create({
+      data: {
+        id: question.questionId,
+        contentId: question.contentId,
+        position: question.position,
+        type: "MULTIPLE_CHOICE",
+        skillId: question.skillId,
+        status: "DRAFT",
+        metadata: asJson({
+          programId: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID,
+          revisionQuestionKey: question.key,
+          revisionVersion: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_VERSION,
+        }),
+      },
+    });
+  }
+  for (const question of revision.questions) {
+    await tx.questionVersion.create({
+      data: {
+        id: question.questionVersionId,
+        questionId: question.questionId,
+        contentVersionId: question.contentVersionId,
+        version: question.questionVersion,
+        prompt: question.question.prompt,
+        options: asJson(question.question.options),
+        correctAnswer: approvedRevisionAnswer(question.question),
+        explanation: question.question.explanation,
+        hint: question.question.hint,
+        difficulty: question.question.difficulty,
+        status: "DRAFT",
+        generationMetadata: asJson({
+          programId: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID,
+          revisionQuestionKey: question.key,
+          sourceRelease: EDUCATION_V2_P1_A_CYCLE_V2_ID,
+          approved: true,
+        }),
+      },
+    });
+  }
+  for (const exercise of revision.exercises) {
+    const templateVersion = await tx.exerciseTemplateVersion.create({
+      data: {
+        id: exercise.templateVersionId,
+        templateId: exercise.templateId,
+        version: 2,
+        config: asJson(exercise.config),
+        status: "DRAFT",
+      },
+    });
+    await tx.exerciseTemplateVersionContent.create({
+      data: {
+        templateVersionId: templateVersion.id,
+        contentVersionId: exercise.contentVersionId,
+        position: 0,
+      },
+    });
+    await tx.exerciseTemplateVersionQuestion.createMany({
+      data: exercise.questions.map((question) => ({
+        templateVersionId: templateVersion.id,
+        questionVersionId: question.questionVersionId,
+        questionId: question.questionId,
+        position: question.position,
+      })),
+    });
+  }
+  for (const assessment of EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments) {
+    await tx.assessment.create({
+      data: {
+        id: approvedRevisionAssessmentId(assessment.key),
+        tenantId: null,
+        title: assessment.title,
+        type: "DIAGNOSTIC",
+        config: approvedRevisionAssessmentConfig(assessment),
+        status: "DRAFT",
+      },
+    });
+  }
+
+  const path = EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.path;
+  await tx.learningPath.create({
+    data: {
+      id: revision.pathId,
+      tenantId: null,
+      code: path.code,
+      title: path.title,
+      area: path.area,
+      levelId: null,
+      version: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_VERSION,
+      status: "DRAFT",
+    },
+  });
+  const flattenedSteps = path.units.flatMap((unit) => unit.steps);
+  const stepIdByKey = new Map(
+    flattenedSteps.map((step) => [step.key, approvedRevisionStepId(step.key)]),
+  );
+  const contentVersionByKey = new Map(
+    EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.content.map((content) => [
+      content.key,
+      p1ACycleV2ContentVersionId(content.key),
+    ]),
+  );
+  const templateVersionByKey = new Map(
+    revision.exercises.map((exercise) => [exercise.exercise.key, exercise.templateVersionId]),
+  );
+  const assessmentByKey = new Map(
+    EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments.map((assessment) => [
+      assessment.key,
+      approvedRevisionAssessmentId(assessment.key),
+    ]),
+  );
+  const skillByContentKey = new Map(
+    EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.content.map((content) => [
+      content.key,
+      content.skillCode,
+    ]),
+  );
+  for (const unit of path.units) {
+    const unitId = approvedRevisionUnitId(unit.code);
+    await tx.learningUnit.create({
+      data: {
+        id: unitId,
+        tenantId: null,
+        pathId: revision.pathId,
+        code: unit.code,
+        title: unit.title,
+        position: unit.position,
+        status: "DRAFT",
+      },
+    });
+    for (const [index, step] of unit.steps.entries()) {
+      const contentVersionId = step.contentKey
+        ? contentVersionByKey.get(step.contentKey)
+        : undefined;
+      const templateVersionId = step.exerciseKey
+        ? templateVersionByKey.get(step.exerciseKey)
+        : undefined;
+      const assessmentId = step.assessmentKey ? assessmentByKey.get(step.assessmentKey) : undefined;
+      const prerequisiteStepIds = (step.prerequisiteStepKeys ?? []).map((key) => {
+        const id = stepIdByKey.get(key);
+        if (!id) fail(`Cycle 2 revision prerequisite step bulunamadı: ${step.key} -> ${key}`);
+        return id;
+      });
+      if (step.type === "TEACHING" && !contentVersionId)
+        fail(`Cycle 2 revision teaching content eksik: ${step.key}`);
+      if (["SMALL_STUDY", "PRACTICE", "REINFORCEMENT"].includes(step.type) && !templateVersionId)
+        fail(`Cycle 2 revision exercise version eksik: ${step.key}`);
+      if (step.type === "ASSESSMENT" && !assessmentId)
+        fail(`Cycle 2 revision assessment eksik: ${step.key}`);
+      const exercise = step.exerciseKey
+        ? EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.exercises.find((item) => item.key === step.exerciseKey)
+        : undefined;
+      const skillCode =
+        (step.contentKey && skillByContentKey.get(step.contentKey)) ||
+        (exercise && skillByContentKey.get(exercise.contentKey));
+      const skillId = skillCode ? skillByCode.get(skillCode) : undefined;
+      if (skillCode && !skillId) fail(`Cycle 2 revision için skill bulunamadı: ${skillCode}`);
+      await tx.learningStep.create({
+        data: {
+          id: approvedRevisionStepId(step.key),
+          tenantId: null,
+          unitId,
+          stableKey: `${EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID}:${step.key}`,
+          title: step.title,
+          position: index + 1,
+          type: step.type,
+          source: "SYSTEM_DRIVEN",
+          status: "DRAFT",
+          isActive: true,
+          contentVersionId,
+          exerciseTemplateVersionId: templateVersionId,
+          assessmentId,
+          skillId,
+          prerequisiteStepId: prerequisiteStepIds[0] ?? null,
+          completionRule: asJson({
+            ...(step.completionRule ?? {}),
+            ...(prerequisiteStepIds.length ? { prerequisiteStepIds } : {}),
+          }),
+          metadata: asJson({
+            programId: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID,
+            cycleVersion: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_VERSION,
+            routeFamily: "P1-A",
+            area: path.area,
+            unitCode: unit.code,
+            stepType: step.type,
+            skillCode: skillCode ?? null,
+          }),
+        },
+      });
+    }
+  }
+
+  await tx.questionVersion.updateMany({
+    where: { id: { in: revision.questions.map((question) => question.questionVersionId) } },
+    data: { status: "PUBLISHED", publishedAt },
+  });
+  if (newQuestions.length) {
+    await tx.question.updateMany({
+      where: { id: { in: newQuestions.map((question) => question.questionId) } },
+      data: { status: "PUBLISHED" },
+    });
+  }
+  await tx.exerciseTemplateVersion.updateMany({
+    where: { id: { in: revision.exercises.map((exercise) => exercise.templateVersionId) } },
+    data: { status: "PUBLISHED", publishedAt },
+  });
+  await tx.assessment.updateMany({
+    where: {
+      id: {
+        in: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments.map((item) =>
+          approvedRevisionAssessmentId(item.key),
+        ),
+      },
+    },
+    data: { status: "PUBLISHED" },
+  });
+  await tx.learningStep.updateMany({
+    where: { id: { in: revision.stepIds } },
+    data: { status: "PUBLISHED" },
+  });
+  await tx.learningUnit.updateMany({
+    where: { id: { in: revision.unitIds } },
+    data: { status: "PUBLISHED" },
+  });
+  await tx.learningPath.update({
+    where: { id: revision.pathId },
+    data: { status: "PUBLISHED" },
+  });
+}
+
 function summary(target: Target | null, identity: Identity | null): Record<string, unknown> {
   return {
     environment: target?.environment ?? "MANIFEST_ONLY",
@@ -879,7 +2054,108 @@ function summary(target: Target | null, identity: Identity | null): Record<strin
   };
 }
 
+function approvedRevisionSummary(target: Target | null, identity: Identity | null) {
+  return {
+    environment: target?.environment ?? "MANIFEST_ONLY",
+    database: identity?.database ?? target?.database ?? "NOT_CONNECTED",
+    productionReleaseId:
+      target?.environment === "PRODUCTION"
+        ? (process.env[PRODUCTION_RELEASE_ID_ENV] ?? "NOT_PROVIDED")
+        : "NOT_APPLICABLE",
+    programId: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID,
+    pathCode: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PATH_CODE,
+    cycleVersion: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_VERSION,
+    revisedQuestionCount: APPROVED_CYCLE_2_QUESTION_REVISIONS.length,
+    newQuestionIdentityCount: APPROVED_CYCLE_2_QUESTION_REVISIONS.filter((item) =>
+      Object.hasOwn(APPROVED_CYCLE_2_SKILL_IDENTITY_CHANGES, item.key),
+    ).length,
+    excludedUnapprovedOptionRevisionCount: EXCLUDED_UNAPPROVED_CYCLE_2_OPTION_KEYS.length,
+    questionCount:
+      EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_MANIFEST.resourceCatalog.questionVersionIds
+        .length,
+    exerciseTemplateVersionCount:
+      EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_MANIFEST.resourceCatalog.exerciseVersions.length,
+    assessmentCount:
+      EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_MANIFEST.resourceCatalog.assessmentVersions
+        .length,
+    oldPathCode: EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.path.code,
+    oldAssignmentsAndAttempts: "PRESERVED",
+    studentAssignmentsCreated: 0,
+  };
+}
+
+async function mainApprovedRevisionV3(): Promise<void> {
+  if (!isEducationV2P1ACycleV2ApprovedRevisionProductionAssignmentEnabled()) {
+    fail("Cycle 2 revision editorial approval is not explicit");
+  }
+  const manifestErrors = validateEducationV2P1ACycleV2ApprovedRevision();
+  if (manifestErrors.length)
+    fail(`approved revision manifest invalid: ${manifestErrors.join("; ")}`);
+  const target = readTarget();
+  if (!target) {
+    console.log(
+      JSON.stringify(
+        {
+          status: "PASS",
+          mode: "MANIFEST_ONLY_DRY_RUN",
+          ...approvedRevisionSummary(null, null),
+          databaseAction: "NOT_RUN",
+          publicationState: "NOT_VERIFIED",
+          ready: false,
+          dbChanged: false,
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+  const prisma = new PrismaClient({
+    datasources: { db: { url: target.url } },
+    transactionOptions: { maxWait: 20_000, timeout: 120_000 },
+  });
+  try {
+    await prisma.$connect();
+    const identity = await readIdentity(prisma);
+    await verifyTarget(prisma, target, identity);
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.platform_role', 'CONTENT_EDITOR', true)`;
+      await tx.$executeRaw`SELECT set_config('app.user_id', 'education-v2-p1-a-cycle-2-revision-3-provisioner', true)`;
+      const skills = await tx.skill.findMany({
+        where: { code: { in: ["RC_MAIN_IDEA", "RC_DETAIL", "RC_INFERENCE"] } },
+        select: { id: true, code: true },
+      });
+      if (skills.length !== 3) fail("Cycle 2 revision için mevcut RC skill kataloğu eksik");
+      const revision = approvedRevisionPlanRecords(skills);
+      const baseReady = await approvedRevisionBaseReady(tx, skills);
+      if (!baseReady)
+        fail("Yayımlanmış Cycle 2 v2 referans grafiği eksik veya çelişkili; yazma yapılmayacak");
+      const state = await approvedRevisionGraphState(tx, revision);
+      if (state === "CONFLICT")
+        fail("Cycle 2 approved revision grafiği kısmi veya çelişkili; overwrite yapılmayacak");
+      if (!shouldCreateApprovedRevisionGraph(state, dryRun)) return { state, dbChanged: false };
+      await createApprovedRevisionGraph(tx, revision, skills);
+      return { state, dbChanged: true };
+    });
+    console.log(
+      JSON.stringify(
+        {
+          status: "PASS",
+          mode: dryRun ? "DRY_RUN" : "APPLY",
+          ...approvedRevisionSummary(target, identity),
+          ...result,
+        },
+        null,
+        2,
+      ),
+    );
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
 async function main(): Promise<void> {
+  if (approvedRevisionV3Mode) return mainApprovedRevisionV3();
   if (!dryRun && !isEducationV2P1ACycleV2ProductionAssignmentEnabled()) {
     fail("Cycle 2 içeriği editoryal olarak onaylanmadan seed uygulanamaz");
   }

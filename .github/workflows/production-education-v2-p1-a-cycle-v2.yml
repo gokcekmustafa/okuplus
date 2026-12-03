@@ -1,4 +1,4 @@
-name: Manual Education V2 P1-A Cycle 2 production provision
+name: Manual Education V2 P1-A Cycle 2 approved revision 3 production provision
 
 on:
   workflow_dispatch:
@@ -12,15 +12,15 @@ on:
           - APPLY
         default: PLAN_ONLY
       confirm_cycle2:
-        description: "Type PLAN_EDUCATION_V2_P1_A_CYCLE_V2 or APPLY_EDUCATION_V2_P1_A_CYCLE_V2"
+        description: "Type PLAN_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3 or APPLY_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3"
         required: true
         type: string
       production_release_id:
-        description: "Immutable approved Cycle 2 production release identifier"
+        description: "Immutable approved Cycle 2 revision 3 production release identifier"
         required: true
         type: string
       production_editorial_approval:
-        description: "Type I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_EDITORIAL_RELEASE"
+        description: "Type I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_PRODUCTION_RELEASE"
         required: false
         type: string
       production_backup_confirmation:
@@ -32,12 +32,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: production-education-v2-p1-a-cycle-v2
+  group: production-education-v2-p1-a-cycle-v2-approved-revision-3
   cancel-in-progress: false
 
 jobs:
   production-education-v2-p1-a-cycle-v2:
-    name: Plan or apply Education V2 P1-A Cycle 2 only
+    name: Plan or apply approved Cycle 2 revision 3 only
     runs-on: ubuntu-latest
     environment:
       name: production-migration
@@ -105,13 +105,13 @@ jobs:
           [[ "${PRODUCTION_DB_APPROVED_TARGET_FINGERPRINT}" =~ ^[0-9a-fA-F]{64}$ ]]
           case "${CYCLE2_OPERATION}" in
             PLAN_ONLY)
-              test "${CYCLE2_CONFIRMATION}" = "PLAN_EDUCATION_V2_P1_A_CYCLE_V2"
+              test "${CYCLE2_CONFIRMATION}" = "PLAN_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3"
               test "${CYCLE2_BACKUP_CONFIRMATION}" = "READ_ONLY_NO_WRITE"
               echo "BACKUP_RESTORE_EVIDENCE=NOT_REQUIRED_FOR_READ_ONLY_PLAN" >> "${GITHUB_STEP_SUMMARY}"
               ;;
             APPLY)
-              test "${CYCLE2_CONFIRMATION}" = "APPLY_EDUCATION_V2_P1_A_CYCLE_V2"
-              test "${CYCLE2_EDITORIAL_APPROVAL}" = "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_EDITORIAL_RELEASE"
+              test "${CYCLE2_CONFIRMATION}" = "APPLY_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3"
+              test "${CYCLE2_EDITORIAL_APPROVAL}" = "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_PRODUCTION_RELEASE"
               test "${CYCLE2_BACKUP_CONFIRMATION}" = "I_HAVE_VERIFIED_PRODUCTION_BACKUP_AND_ROLLBACK"
               echo "BACKUP_RESTORE_EVIDENCE=OPERATOR_VERIFIED" >> "${GITHUB_STEP_SUMMARY}"
               ;;
@@ -120,7 +120,7 @@ jobs:
               exit 1
               ;;
           esac
-          echo "CYCLE2_SCOPE=CANONICAL_GRAPH_ONLY" >> "${GITHUB_STEP_SUMMARY}"
+          echo "CYCLE2_SCOPE=APPROVED_REVISION_3_GRAPH_ONLY" >> "${GITHUB_STEP_SUMMARY}"
           echo "STUDENT_ASSIGNMENTS=NOT_TOUCHED" >> "${GITHUB_STEP_SUMMARY}"
           echo "MIGRATIONS=NOT_RUN" >> "${GITHUB_STEP_SUMMARY}"
 
@@ -162,44 +162,44 @@ jobs:
             npx --no-install tsx scripts/verify-canonical-placement-migration-policy.ts
           echo "PRODUCTION_MIGRATION_POLICY=PASS" >> "${GITHUB_STEP_SUMMARY}"
 
-      - name: Run live read-only Cycle 2 plan
+      - name: Run live read-only approved revision 3 plan
         env:
           CYCLE2_OPERATION: ${{ inputs.operation }}
         shell: bash
         run: |
           set -euo pipefail
-          npx --no-install tsx scripts/seed-education-v2-p1-a-cycle-v2.ts --dry-run \
+          npx --no-install tsx scripts/seed-education-v2-p1-a-cycle-v2.ts --approved-revision-v3 --dry-run \
             > cycle2-plan-before.json
           node --input-type=commonjs -e '
             const fs = require("node:fs");
             const report = JSON.parse(fs.readFileSync("cycle2-plan-before.json", "utf8"));
             if (report.status !== "PASS" || report.dbChanged !== false) process.exit(1);
-            if (!["MISSING", "EXISTING", "SKILL_LINKS_MISSING"].includes(report.state)) process.exit(1);
+            if (!["MISSING", "EXISTING"].includes(report.state)) process.exit(1);
           '
           cat cycle2-plan-before.json >> "${GITHUB_STEP_SUMMARY}"
 
-      - name: Apply Cycle 2 graph only
+      - name: Apply approved revision 3 graph only
         if: ${{ inputs.operation == 'APPLY' }}
         shell: bash
         run: |
           set -euo pipefail
-          npx --no-install tsx scripts/seed-education-v2-p1-a-cycle-v2.ts --apply \
+          npx --no-install tsx scripts/seed-education-v2-p1-a-cycle-v2.ts --approved-revision-v3 --apply \
             > cycle2-apply.json
           node --input-type=commonjs -e '
             const fs = require("node:fs");
             const report = JSON.parse(fs.readFileSync("cycle2-apply.json", "utf8"));
             if (report.status !== "PASS" ||
-                !((report.dbChanged === true && ["MISSING", "SKILL_LINKS_REPAIRED"].includes(report.state)) ||
+                    !((report.dbChanged === true && report.state === "MISSING") ||
                   (report.dbChanged === false && report.state === "EXISTING"))) process.exit(1);
           '
           cat cycle2-apply.json >> "${GITHUB_STEP_SUMMARY}"
 
-      - name: Verify Cycle 2 graph postconditions
+      - name: Verify approved revision 3 graph postconditions
         if: ${{ inputs.operation == 'APPLY' }}
         shell: bash
         run: |
           set -euo pipefail
-          npx --no-install tsx scripts/seed-education-v2-p1-a-cycle-v2.ts --dry-run \
+          npx --no-install tsx scripts/seed-education-v2-p1-a-cycle-v2.ts --approved-revision-v3 --dry-run \
             > cycle2-plan-after.json
           node --input-type=commonjs -e '
             const fs = require("node:fs");
@@ -213,6 +213,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: production-education-v2-p1-a-cycle-v2
+          name: production-education-v2-p1-a-cycle-v2-approved-revision-3
           path: cycle2-*.json
           if-no-files-found: ignore

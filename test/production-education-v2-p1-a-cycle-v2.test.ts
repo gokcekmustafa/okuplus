@@ -15,7 +15,9 @@ describe("protected Cycle 2 production provision workflow", () => {
     expect(workflow).toContain(
       "EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}",
     );
-    expect(workflow).toContain("scripts/seed-education-v2-p1-a-cycle-v2.ts --dry-run");
+    expect(workflow).toContain(
+      "scripts/seed-education-v2-p1-a-cycle-v2.ts --approved-revision-v3 --dry-run",
+    );
     expect(workflow).not.toContain("prisma migrate deploy");
     expect(workflow).not.toContain("seed-education-v2-p0");
     expect(workflow).not.toContain("seed-education-v2-p1-a.ts");
@@ -25,9 +27,9 @@ describe("protected Cycle 2 production provision workflow", () => {
   });
 
   it("requires explicit production approval, fingerprint, and verified backup before apply", () => {
-    expect(workflow).toContain("APPLY_EDUCATION_V2_P1_A_CYCLE_V2");
+    expect(workflow).toContain("APPLY_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3");
     expect(workflow).toContain(
-      "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_EDITORIAL_RELEASE",
+      "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_PRODUCTION_RELEASE",
     );
     expect(workflow).toContain("I_HAVE_VERIFIED_PRODUCTION_BACKUP_AND_ROLLBACK");
     expect(workflow).toContain("READ_ONLY_NO_WRITE");
@@ -39,6 +41,9 @@ describe("protected Cycle 2 production provision workflow", () => {
     expect(workflow).toContain("--apply");
     expect(workflow).toContain("report.dbChanged !== false");
     expect(workflow).toContain('report.state !== "EXISTING"');
+    expect(workflow).toContain(
+      "scripts/seed-education-v2-p1-a-cycle-v2.ts --approved-revision-v3 --apply",
+    );
   });
 
   it("verifies the complete graph after apply without exposing secrets", () => {

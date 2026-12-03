@@ -68,4 +68,19 @@ describe("P1-A Cycle 2 provisioning contract", () => {
     expect(source).toContain("renderer tanımı eksik");
     expect(source).not.toContain("toTrainingExerciseVersionConfig");
   });
+
+  it("adds the approved revision to the same guarded seed without changing the original v2 graph", async () => {
+    const source = await seedSource();
+    expect(source).toContain('args.has("--approved-revision-v3")');
+    expect(source).toContain("mainApprovedRevisionV3");
+    expect(source).toContain("approvedRevisionBaseReady");
+    expect(source).toContain("approvedRevisionGraphState");
+    expect(source).toContain(
+      "Cycle 2 approved revision grafiği kısmi veya çelişkili; overwrite yapılmayacak",
+    );
+    expect(source).toContain("shouldCreateApprovedRevisionGraph(state, dryRun)");
+    expect(source).toContain("createApprovedRevisionGraph(tx, revision, skills)");
+    expect(source).toContain("studentAssignmentsCreated: 0");
+    expect(source).toContain('oldAssignmentsAndAttempts: "PRESERVED"');
+  });
 });

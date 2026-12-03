@@ -11,6 +11,14 @@ import {
   isEducationV2P1ACycleV2ProductionAssignmentEnabled,
 } from "./education-v2-p1-a-cycle-v2-program.js";
 import {
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID,
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_MANIFEST,
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PATH_CODE,
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM,
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_VERSION,
+  isEducationV2P1ACycleV2ApprovedRevisionProductionAssignmentEnabled,
+} from "./education-v2-p1-a-cycle-v2-approved-revision.js";
+import {
   EDUCATION_V2_P1_A_CYCLE_3_PROGRAM,
   EDUCATION_V2_P1_A_CYCLE_3_MANIFEST,
   isEducationV2P1ACycle3ProductionAssignmentEnabled,
@@ -75,6 +83,8 @@ export type LearningRouteCycle = {
   authoringStatus?: "DRAFT_NOT_RELEASED" | "OWNER_RELEASE_APPROVED";
   /** Source permission; a PUBLISHED database graph is a separate requirement. */
   publicationApproved: () => boolean;
+  /** Historical graph retained for existing enrollments after a new release. */
+  supersededByPathCode?: string;
 };
 
 const initialManifest = buildEducationV2P1ALearningCycleManifest();
@@ -91,7 +101,7 @@ const BASE_LEARNING_ROUTE_CYCLES: readonly LearningRouteCycle[] = [
     title: "Anlam ve metin yapısı",
     units: EDUCATION_V2_P1_A_PROGRAM.path.units,
     manifest: initialManifest,
-    nextPathCode: EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.path.code,
+    nextPathCode: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PATH_CODE,
     publicationApproved: () => true,
   },
   {
@@ -106,6 +116,20 @@ const BASE_LEARNING_ROUTE_CYCLES: readonly LearningRouteCycle[] = [
     manifest: EDUCATION_V2_P1_A_CYCLE_V2_MANIFEST,
     nextPathCode: EDUCATION_V2_P1_A_CYCLE_3_PROGRAM.path.code,
     publicationApproved: () => isEducationV2P1ACycleV2ProductionAssignmentEnabled(),
+    supersededByPathCode: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PATH_CODE,
+  },
+  {
+    pathCode: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PATH_CODE,
+    programId: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID,
+    version: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_VERSION,
+    sequence: 2,
+    routeFamily: "A",
+    scopeCode: "G8_12",
+    title: "Metin yapısı ve anlam ilişkileri",
+    units: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.path.units,
+    manifest: EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_MANIFEST,
+    nextPathCode: EDUCATION_V2_P1_A_CYCLE_3_PROGRAM.path.code,
+    publicationApproved: () => isEducationV2P1ACycleV2ApprovedRevisionProductionAssignmentEnabled(),
   },
   {
     pathCode: EDUCATION_V2_P1_A_CYCLE_3_PROGRAM.path.code,
@@ -477,12 +501,16 @@ const expansionRouteCycles = EDUCATION_V2_P1_800_DRAFT_CYCLES.map((cycle) => {
   return cycle;
 });
 
-export const LEARNING_ROUTE_CYCLES: readonly LearningRouteCycle[] = [
+export const ALL_LEARNING_ROUTE_CYCLES: readonly LearningRouteCycle[] = [
   ...linkedBaseCycles,
   ...expansionRouteCycles,
 ];
 
-const cyclesByCode = new Map(LEARNING_ROUTE_CYCLES.map((cycle) => [cycle.pathCode, cycle]));
+/** Current assignment chain. Superseded releases remain separately addressable below. */
+export const LEARNING_ROUTE_CYCLES: readonly LearningRouteCycle[] =
+  ALL_LEARNING_ROUTE_CYCLES.filter((cycle) => !cycle.supersededByPathCode);
+
+const cyclesByCode = new Map(ALL_LEARNING_ROUTE_CYCLES.map((cycle) => [cycle.pathCode, cycle]));
 
 type AuthoredSkillProgram = {
   programId: string;
@@ -505,6 +533,7 @@ type AuthoredSkillProgram = {
 const authoredSkillPrograms: readonly AuthoredSkillProgram[] = [
   EDUCATION_V2_P1_A_PROGRAM,
   EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM,
+  EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM,
   EDUCATION_V2_P1_A_CYCLE_3_PROGRAM,
   EDUCATION_V2_P1_A_CYCLE_4_PROGRAM,
   ...EDUCATION_V2_P1_A_CYCLE_5_8.map(({ program }) => program),
@@ -652,7 +681,7 @@ export function learningRouteCycle(pathCode: string): LearningRouteCycle | null 
 }
 
 const stationCategoriesByRouteKey = new Map<string, EducationV2P1ExpansionCategory>();
-for (const cycle of LEARNING_ROUTE_CYCLES) {
+for (const cycle of ALL_LEARNING_ROUTE_CYCLES) {
   const sourceCycle = EDUCATION_V2_P1_800_DRAFT_CYCLES.find(
     (candidate) =>
       candidate.routeFamily === cycle.routeFamily && candidate.sequence === cycle.sequence,
@@ -1029,17 +1058,19 @@ export function matchesLearningRouteGraph(path: LearningRouteGraph): boolean {
 
 /** Validates authored resources and the chain without inventing future stations. */
 export function validateLearningRouteCatalog(
-  cycles: readonly LearningRouteCycle[] = LEARNING_ROUTE_CYCLES,
+  cycles: readonly LearningRouteCycle[] = ALL_LEARNING_ROUTE_CYCLES,
 ): string[] {
   const errors: string[] = [];
   const paths = new Map(cycles.map((cycle) => [cycle.pathCode, cycle]));
   if (paths.size !== cycles.length) errors.push("Tekrarlı öğrenme rotası kodu");
-  const sequences = new Set<string>();
-  const resources = new Set<string>();
+  const primarySequences = new Set<string>();
+  const resourceOwners = new Map<string, LearningRouteCycle>();
   for (const cycle of cycles) {
     const identity = `${cycle.routeFamily}:${cycle.scopeCode}:${cycle.sequence}`;
-    if (sequences.has(identity)) errors.push(`Tekrarlı döngü sırası: ${identity}`);
-    sequences.add(identity);
+    if (!cycle.supersededByPathCode) {
+      if (primarySequences.has(identity)) errors.push(`Tekrarlı döngü sırası: ${identity}`);
+      primarySequences.add(identity);
+    }
     if (
       cycle.version !== cycle.manifest.cycleVersion ||
       cycle.sequence !== cycle.manifest.sequence ||
@@ -1054,18 +1085,34 @@ export function validateLearningRouteCatalog(
       errors.push(`Ünite ve istasyon sırası uyuşmuyor: ${cycle.pathCode}`);
     for (const issue of validateLearningCycleManifest(cycle.manifest).errors)
       errors.push(`${cycle.pathCode}: ${issue.path}: ${issue.message}`);
-    for (const resource of [
+    const cycleResources = [
       ...cycle.manifest.resourceCatalog.contentVersions,
       ...cycle.manifest.resourceCatalog.exerciseVersions,
       ...cycle.manifest.resourceCatalog.assessmentVersions,
-    ]) {
-      if (resources.has(resource.versionId))
-        errors.push(`Tekrarlı kaynak sürümü: ${resource.versionId}`);
-      resources.add(resource.versionId);
+    ].map((resource) => resource.versionId);
+    cycleResources.push(...cycle.manifest.resourceCatalog.questionVersionIds);
+    if (new Set(cycleResources).size !== cycleResources.length) {
+      errors.push(`Döngü içinde yinelenen kaynak sürümü: ${cycle.pathCode}`);
     }
-    for (const questionId of cycle.manifest.resourceCatalog.questionVersionIds) {
-      if (resources.has(questionId)) errors.push(`Tekrarlı soru sürümü: ${questionId}`);
-      resources.add(questionId);
+    for (const resourceId of cycleResources) {
+      const owner = resourceOwners.get(resourceId);
+      const isSupersededPair =
+        owner?.supersededByPathCode === cycle.pathCode ||
+        cycle.supersededByPathCode === owner?.pathCode;
+      if (owner && !isSupersededPair) errors.push(`Tekrarlı kaynak sürümü: ${resourceId}`);
+      else if (!owner) resourceOwners.set(resourceId, cycle);
+    }
+    if (cycle.supersededByPathCode) {
+      const replacement = paths.get(cycle.supersededByPathCode);
+      if (
+        !replacement ||
+        replacement.supersededByPathCode ||
+        replacement.routeFamily !== cycle.routeFamily ||
+        replacement.scopeCode !== cycle.scopeCode ||
+        replacement.sequence !== cycle.sequence ||
+        replacement.pathCode === cycle.pathCode
+      )
+        errors.push(`Geçersiz sürüm halefi: ${cycle.pathCode}`);
     }
     if (cycle.nextPathCode) {
       const next = paths.get(cycle.nextPathCode);
