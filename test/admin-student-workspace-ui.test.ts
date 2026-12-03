@@ -592,14 +592,30 @@ describe("admin student workspace and question editing UI", () => {
   it("labels locked steps clearly in the admin analytics workspace", () => {
     const panel = { innerHTML: "" };
     const context = createContext({
-      $: () => panel,
+      $: (id: string) =>
+        id === "student-detail-analytics-content"
+          ? panel
+          : { value: "", textContent: "", innerHTML: "", disabled: false },
       escapeHtml: (value: unknown) => String(value),
       formatDateTime: (value: unknown) => String(value),
+      analyticsQuestionRequest: 0,
+      analyticsQuestionStudentId: null,
+      analyticsQuery: () => new URLSearchParams(),
+      authenticatedFetch: async () => ({}),
+      parseResponse: async () => ({
+        page: 1,
+        pageSize: 10,
+        totalAttempts: 0,
+        uniqueQuestionCount: 0,
+        firstAttempt: { scored: false, accuracy: null },
+        items: [],
+      }),
     });
     runInContext(
       `${functionSource("function renderStudentDetailAnalytics(", "async function loadStudentDetailAnalytics(")}; renderStudentDetailAnalytics`,
       context,
     )({
+      student: { id: "student-3" },
       performance: {
         correctRatio: 100,
         completedExercises: 1,

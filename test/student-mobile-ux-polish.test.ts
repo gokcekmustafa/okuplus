@@ -66,9 +66,11 @@ describe("student mobile UX polish", () => {
 
   it("uses the V2 station hierarchy with readable prose, reachable answers and natural scrolling", () => {
     const stationV2Start = designSystem.lastIndexOf("/* Station screens V2:");
-    const stationV2 = designSystem.slice(stationV2Start);
+    const stationV2End = designSystem.indexOf("/* Superadmin management shell:", stationV2Start);
+    const stationV2 = designSystem.slice(stationV2Start, stationV2End);
 
     expect(stationV2Start).toBeGreaterThan(-1);
+    expect(stationV2End).toBeGreaterThan(stationV2Start);
     expect(stationV2).toContain("font-size: clamp(16px, 4.2vw, 18px)");
     expect(stationV2).toContain("line-height: 1.72");
     expect(stationV2).toContain("min-height: 56px");

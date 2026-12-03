@@ -47,6 +47,10 @@ function harness(missingIds: string[] = []) {
     insightAwards: [],
     insightNewAwards: new Map(),
     isPlatformUser: false,
+    isStudentUser: true,
+    questionHistoryRequest: 0,
+    insightQuestionHistoryPage: 1,
+    URLSearchParams,
     sessionStorage: {
       getItem: (k: string) => storage.get(k) || null,
       setItem: (k: string, v: string) => storage.set(k, v),
@@ -63,7 +67,7 @@ describe("progress/gamification production UI helpers", () => {
       training:{completedTrainingSessionCount:2,skills:[]},items:[],development:[]
     }:path==='gamification'?{
       totalPoints:0,currentDays:0,longestDays:0,badges:[],trophies:[],recentPointEvents:[],categoryProgress:{},nextTargets:[]
-    }:path.startsWith('history')?{page:1,total:0,pageSize:5,items:[]}: {
+    }:path.startsWith('history')?{page:1,total:0,pageSize:5,items:[]}:path.startsWith('progress/questions')?{page:1,totalAttempts:0,pageSize:10,uniqueQuestionCount:0,firstAttempt:{scored:false,accuracy:null},items:[]}: {
       currentLevel:{name:'3. Seviye'},overallProgress:{completed:2,total:9,percent:22},
       routeProgress:{completed:6,total:22,percent:27},paths:[],today:{recentActivity:[]}
     })`);
@@ -80,9 +84,10 @@ describe("progress/gamification production UI helpers", () => {
     expect(routeProgress).toContain("2 / 9 adım tamamlandı");
     expect(routeProgress).not.toContain("6 / 22");
     expect(routeProgress).toContain('aria-label="Mevcut bölüm ilerlemesi"');
-    expect(h.get("progress-study").innerHTML).toContain(
-      "Tamamlanan bireysel alıştırma oturumlarındaki yanıtlar",
-    );
+    const study = h.get("progress-study").innerHTML;
+    expect(study).toContain("<dt>Farklı soru</dt>");
+    expect(study).toContain("<dt>Yanıt denemesi</dt>");
+    expect(study).toContain("Aynı soruya verilen tekrar yanıtları farklı soru sayısını artırmaz.");
     expect(index).toContain('aria-label="Mevcut bölüm ilerlemesi"');
   });
 
@@ -138,7 +143,7 @@ describe("progress/gamification production UI helpers", () => {
   it("tolerates optional development containers missing from the page", async () => {
     const h = harness(["development-comparison", "development-journey-summary"]);
     h.run(
-      `insightApi=(path)=>path==='progress'?Promise.resolve({summary:{sessionCount:0,accuracy:null,attemptCount:0,correctCount:0,scoredCount:0},training:{skills:[]},development:[],items:[]}):path==='gamification'?Promise.resolve({totalPoints:0,currentDays:0,longestDays:0,badges:[],trophies:[],recentPointEvents:[],categoryProgress:{},nextTargets:[]}):path.startsWith('history')?Promise.resolve({page:1,total:0,pageSize:5,items:[]}):Promise.resolve({currentLevel:null,overallProgress:{completed:0,total:0,percent:0}})`,
+      `insightApi=(path)=>path==='progress'?Promise.resolve({summary:{sessionCount:0,accuracy:null,attemptCount:0,correctCount:0,scoredCount:0},training:{skills:[]},development:[],items:[]}):path==='gamification'?Promise.resolve({totalPoints:0,currentDays:0,longestDays:0,badges:[],trophies:[],recentPointEvents:[],categoryProgress:{},nextTargets:[]}):path.startsWith('history')?Promise.resolve({page:1,total:0,pageSize:5,items:[]}):path.startsWith('progress/questions')?Promise.resolve({page:1,totalAttempts:0,pageSize:10,uniqueQuestionCount:0,firstAttempt:{scored:false,accuracy:null},items:[]}):Promise.resolve({currentLevel:null,overallProgress:{completed:0,total:0,percent:0}})`,
     );
     await expect(h.run("loadProgress()")).resolves.toBeUndefined();
   });

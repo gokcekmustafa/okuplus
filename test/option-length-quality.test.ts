@@ -66,7 +66,7 @@ describe("multiple-choice option length quality", () => {
       currentSources
         .flatMap((item) => item.questions)
         .filter((question) => assessOptionLengthQuality(question)?.clearOutlier),
-    ).toHaveLength(6);
+    ).toHaveLength(2);
 
     const releaseCandidates = MULTIPLE_CHOICE_SOURCE_PACKAGES.filter((item) =>
       ["UNRELEASED_CANDIDATE", "VERSIONED_REVISION_CANDIDATE"].includes(item.status),

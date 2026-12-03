@@ -63,7 +63,7 @@ describe("multiple-choice package quality", () => {
     const sourceOutliers = reports
       .filter(({ source }) => source.status === "SOURCE_CURRENT")
       .reduce((total, { report }) => total + report.clearLengthOutlierCount, 0);
-    expect(sourceOutliers).toBe(6);
+    expect(sourceOutliers).toBe(2);
     const newCandidates = reports.filter(({ source }) =>
       ["UNRELEASED_CANDIDATE", "VERSIONED_REVISION_CANDIDATE"].includes(source.status),
     );
@@ -234,16 +234,16 @@ describe("multiple-choice package quality", () => {
     );
     expect(unique).toHaveLength(2739);
     const allVersions = unique.flatMap((item) => item.versions);
-    expect(allVersions).toHaveLength(2890);
+    expect(allVersions).toHaveLength(2886);
     expect(
       allVersions.filter((version) => typeof version.sourceVersionId === "string"),
-    ).toHaveLength(2863);
+    ).toHaveLength(2859);
     expect(
       MULTIPLE_CHOICE_SOURCE_PACKAGES.reduce(
         (total, source) => total + source.questions.length,
         0,
       ) - allVersions.length,
-    ).toBe(62);
+    ).toBe(44);
     expect(
       allVersions.every(
         (version) =>

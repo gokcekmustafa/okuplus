@@ -410,9 +410,9 @@ describe("student dashboard release 0.4", () => {
 
   it("keeps empty or unmeasurable progress honest", () => {
     expect(app).toContain("formatAccuracy(summary?.accuracy)");
-    expect(app).toContain(
-      "Tamamlanan bireysel alıştırma oturumlarındaki yanıtlar. Alıştırma doğruluğu yalnızca puanlanan yanıtlar üzerinden hesaplanır.",
-    );
+    expect(app).toContain("Anlama alıştırması doğruluğu");
+    expect(app).toContain("Henüz puanlanan alıştırma yok");
+    expect(app).toContain("Tamamlanan bireysel alıştırmalardaki puanlanan");
     expect(app).toContain('"Alıştırma doğruluğu"');
     expect(app).not.toContain('summary?.sessionCount ?? "—"');
     expect(app).toContain("summary.scoredCount");
