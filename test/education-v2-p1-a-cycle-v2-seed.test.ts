@@ -114,6 +114,17 @@ describe("P1-A Cycle 2 provisioning contract", () => {
     expect(graphCheck).toContain("templateQuestionCount +");
   });
 
+  it("validates R3 question and step skills against the persisted skill catalog", async () => {
+    const source = await seedSource();
+    const graphCheck = source.slice(
+      source.indexOf("async function approvedRevisionGraphState("),
+      source.indexOf("async function createApprovedRevisionGraph("),
+    );
+    expect(graphCheck).toContain("skills: Array<{ id: string; code: string }>");
+    expect(graphCheck).toContain("new Map(skills.map((skill) => [skill.code, skill.id]))");
+    expect(source).toContain("approvedRevisionGraphState(tx, revision, skills)");
+  });
+
   it("limits the explicit no-backup risk path to the exact approved R3 release", async () => {
     const source = await seedSource();
     expect(source).toContain(

@@ -1398,6 +1398,7 @@ async function approvedRevisionBaseReady(
 async function approvedRevisionGraphState(
   tx: Prisma.TransactionClient,
   revision: ApprovedRevisionPlan,
+  skills: Array<{ id: string; code: string }>,
 ): Promise<RevisionGraphState> {
   const newQuestionPlans = revision.questions.filter((question) => question.isNewQuestionIdentity);
   const questionVersionConditions = revision.questions.map((question) => ({
@@ -1648,12 +1649,7 @@ async function approvedRevisionGraphState(
     return classifyApprovedRevisionGraphState({ existingCount, expectedCount, exact: false });
   }
 
-  const skillByCode = new Map(
-    [...APPROVED_CYCLE_2_QUESTION_REVISIONS].map((question) => [
-      question.skillCode,
-      question.skillId,
-    ]),
-  );
+  const skillByCode = new Map(skills.map((skill) => [skill.code, skill.id]));
   const questionById = new Map(questions.map((question) => [question.id, question]));
   const questionVersionById = new Map(questionVersions.map((version) => [version.id, version]));
   const templateVersionById = new Map(templateVersions.map((version) => [version.id, version]));
@@ -2220,7 +2216,7 @@ async function mainApprovedRevisionV3(): Promise<void> {
       const baseReady = await approvedRevisionBaseReady(tx, skills);
       if (!baseReady)
         fail("Yayımlanmış Cycle 2 v2 referans grafiği eksik veya çelişkili; yazma yapılmayacak");
-      const state = await approvedRevisionGraphState(tx, revision);
+      const state = await approvedRevisionGraphState(tx, revision, skills);
       if (state === "CONFLICT")
         fail("Cycle 2 approved revision grafiği kısmi veya çelişkili; overwrite yapılmayacak");
       if (!shouldCreateApprovedRevisionGraph(state, dryRun)) return { state, dbChanged: false };
