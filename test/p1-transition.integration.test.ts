@@ -839,6 +839,52 @@ describe.sequential("P1 learning cycle transition integration", () => {
     });
   });
 
+  it("reports an active P1 route conflict separately from an unavailable next cycle", async () => {
+    const conflictingEnrollment = await prisma.studentLearningPath.create({
+      data: {
+        tenantId: cycle3Fixture.actor.tenantId,
+        studentId: cycle3Fixture.actor.userId,
+        learningPathId: PATH_IDS.fourth,
+        routeStatus: "ACTIVE",
+      },
+      select: { id: true },
+    });
+
+    try {
+      const result = await reconcileP1ToNextCycle(cycle3Fixture.actor, {
+        p1LearningPathId: PATH_IDS.third,
+      });
+      expect(result).toMatchObject({
+        outcome: "REVIEW_REQUIRED",
+        readiness: {
+          status: "ACTIVE_P1_ROUTE_CONFLICT",
+          currentCycleCompleted: true,
+          nextCycleAvailable: false,
+        },
+      });
+      expect(
+        await prisma.studentLearningPath.findUnique({
+          where: {
+            tenantId_studentId_learningPathId: {
+              tenantId: cycle3Fixture.actor.tenantId,
+              studentId: cycle3Fixture.actor.userId,
+              learningPathId: PATH_IDS.third,
+            },
+          },
+          select: { routeStatus: true },
+        }),
+      ).toEqual({ routeStatus: "ACTIVE" });
+      expect(
+        await prisma.studentLearningPath.findUnique({
+          where: { id: conflictingEnrollment.id },
+          select: { routeStatus: true },
+        }),
+      ).toEqual({ routeStatus: "ACTIVE" });
+    } finally {
+      await prisma.studentLearningPath.delete({ where: { id: conflictingEnrollment.id } });
+    }
+  });
+
   it("continues a completed Cycle 3 student into the real Cycle 4 station 48 and preserves history", async () => {
     await withPublicationApproval(async () => {
       const assessmentStep = await prisma.learningStep.findFirstOrThrow({
@@ -1253,7 +1299,7 @@ describe.sequential("P1 learning cycle transition integration", () => {
         outcome: "REVIEW_REQUIRED",
         nextLearningPathId: null,
         readiness: {
-          status: "NEXT_CYCLE_UNAVAILABLE",
+          status: "NEXT_CYCLE_REQUIRES_REVIEW",
           currentCycleCompleted: true,
           nextCycleAvailable: false,
         },

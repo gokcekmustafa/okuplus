@@ -6403,6 +6403,10 @@ function p1CycleTransitionReviewMessage(result) {
       return "Bu öğrenme döngüsünün tüm adımları henüz tamamlanmadı. İlerlemen korunuyor; eksik adımlar tamamlandığında yeniden kontrol edilecek.";
     case "NEXT_CYCLE_UNAVAILABLE":
       return "Bu öğrenme döngüsü tamamlandı. Sonraki bölüm yayınlandığında yoluna buradan devam edeceksin; ilerlemen korunuyor.";
+    case "ACTIVE_P1_ROUTE_CONFLICT":
+      return "Başka bir öğrenme döngün hâlâ etkin. İlerlemen korunuyor; ikinci bir döngü açılmadan önce etkin yolun kontrol edilmesi gerekiyor.";
+    case "NEXT_CYCLE_REQUIRES_REVIEW":
+      return "Sonraki öğrenme döngüsü daha önce duraklatılmış veya yeniden yönlendirilmiş. İlerlemen korunuyor; bu kayıt incelenmeden yeniden açılmayacak.";
     default:
       return "Bu öğrenme döngüsünün sonraki adımı şu anda hazır değil. İlerlemen korunuyor; daha sonra yeniden kontrol edilecek.";
   }

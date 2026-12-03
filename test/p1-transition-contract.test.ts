@@ -120,10 +120,13 @@ describe("P1 transition foundation contracts", () => {
   });
 
   it("keeps the next-cycle transition explicit, versioned, and publication-gated", async () => {
-    const transition = await readFile(
-      new URL("../src/modules/student-learning/p1-transition.ts", import.meta.url),
-      "utf8",
-    );
+    const [transition, app] = await Promise.all([
+      readFile(
+        new URL("../src/modules/student-learning/p1-transition.ts", import.meta.url),
+        "utf8",
+      ),
+      readFile(new URL("../public/app.js", import.meta.url), "utf8"),
+    ]);
     const cycleV2 = await readFile(
       new URL("../src/curriculum/education-v2-p1-a-cycle-v2-program.ts", import.meta.url),
       "utf8",
@@ -173,6 +176,10 @@ describe("P1 transition foundation contracts", () => {
     expect(transition).toContain('status: "PUBLISHED"');
     expect(transition).toContain("hasExpectedP1CycleGraph");
     expect(transition).toContain("!nextCycle.publicationApproved()");
+    expect(transition).toContain('"ACTIVE_P1_ROUTE_CONFLICT"');
+    expect(transition).toContain('"NEXT_CYCLE_REQUIRES_REVIEW"');
+    expect(app).toContain('case "ACTIVE_P1_ROUTE_CONFLICT":');
+    expect(app).toContain('case "NEXT_CYCLE_REQUIRES_REVIEW":');
     expect(transition).toContain("stableKey");
     expect(transition).toContain("prerequisiteStepId");
     expect(transition).toContain("studentLearningPath.upsert");

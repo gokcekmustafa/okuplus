@@ -125,6 +125,8 @@ export type P1CycleTransitionResult = {
     status:
       | "CURRENT_CYCLE_NOT_COMPLETED"
       | "NEXT_CYCLE_UNAVAILABLE"
+      | "ACTIVE_P1_ROUTE_CONFLICT"
+      | "NEXT_CYCLE_REQUIRES_REVIEW"
       | "NOT_APPLICABLE"
       | "ASSIGNED"
       | "ALREADY_ASSIGNED";
@@ -396,7 +398,12 @@ export async function resolveP1CycleTransitionStep(
 
 function p1CycleReviewResult(
   currentLearningPathId: string,
-  status: "CURRENT_CYCLE_NOT_COMPLETED" | "NEXT_CYCLE_UNAVAILABLE" | "NOT_APPLICABLE",
+  status:
+    | "CURRENT_CYCLE_NOT_COMPLETED"
+    | "NEXT_CYCLE_UNAVAILABLE"
+    | "ACTIVE_P1_ROUTE_CONFLICT"
+    | "NEXT_CYCLE_REQUIRES_REVIEW"
+    | "NOT_APPLICABLE",
   currentCycleCompleted: boolean,
   nextCycleAvailable = false,
 ): P1CycleTransitionResult {
@@ -1327,22 +1334,6 @@ export async function reconcileP1ToNextCycle(
         return p1CycleReviewResult(enrollment.id, "NOT_APPLICABLE", false);
       }
 
-      {
-        const conflictingActiveP1 = await tx.studentLearningPath.findFirst({
-          where: {
-            tenantId: actor.tenantId,
-            studentId: actor.userId,
-            routeStatus: "ACTIVE",
-            id: { not: enrollment.id },
-            learningPath: { code: { startsWith: P1_PATH_PREFIX } },
-          },
-          select: { id: true },
-        });
-        if (conflictingActiveP1) {
-          return p1CycleReviewResult(enrollment.id, "NEXT_CYCLE_UNAVAILABLE", true, false);
-        }
-      }
-
       // A legacy completion may predate step-scoped evidence persistence. The
       // enrollment is already an authoritative, tenant-scoped COMPLETED
       // record; use it only to replay a missing next-cycle assignment. Active
@@ -1364,6 +1355,23 @@ export async function reconcileP1ToNextCycle(
         nextPath.units.flatMap((unit) => unit.steps).some((step) => !isReadyP1CandidateStep(step))
       ) {
         return p1CycleReviewResult(enrollment.id, "NEXT_CYCLE_UNAVAILABLE", true, false);
+      }
+
+      // A different active P1 enrollment is a student-route conflict, not a
+      // missing publication. Preserve both records and require the active
+      // route to be reviewed before opening another cycle.
+      const conflictingActiveP1 = await tx.studentLearningPath.findFirst({
+        where: {
+          tenantId: actor.tenantId,
+          studentId: actor.userId,
+          routeStatus: "ACTIVE",
+          id: { not: enrollment.id },
+          learningPath: { code: { startsWith: P1_PATH_PREFIX } },
+        },
+        select: { id: true },
+      });
+      if (conflictingActiveP1) {
+        return p1CycleReviewResult(enrollment.id, "ACTIVE_P1_ROUTE_CONFLICT", true, false);
       }
 
       const existingNext =
@@ -1401,7 +1409,7 @@ export async function reconcileP1ToNextCycle(
           existingNext.routeStatus === "PAUSED" ||
           existingNext.routeStatus === "REVIEW_REQUIRED")
       ) {
-        return p1CycleReviewResult(enrollment.id, "NEXT_CYCLE_UNAVAILABLE", true, false);
+        return p1CycleReviewResult(enrollment.id, "NEXT_CYCLE_REQUIRES_REVIEW", true, false);
       }
 
       const now = new Date();
