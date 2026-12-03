@@ -50,9 +50,9 @@ describe("P1-A Cycle 2 provisioning contract", () => {
     expect(source).toContain(
       'const BACKUP_CONFIRMATION = "I_HAVE_VERIFIED_PRODUCTION_BACKUP_AND_ROLLBACK"',
     );
-    expect(source).toContain(
-      "if (!dryRun && process.env[PRODUCTION_BACKUP_CONFIRMATION_ENV] !== BACKUP_CONFIRMATION)",
-    );
+    expect(source).toContain("if (!dryRun) {");
+    expect(source).toContain("if (backupConfirmation !== BACKUP_CONFIRMATION)");
+    expect(source).toContain("if (applyMode === R3_NO_BACKUP_APPLY_MODE)");
     expect(source).toContain("prisma.$transaction");
     expect(source).toContain("dbChanged: true");
     expect(source).toContain(
@@ -82,5 +82,17 @@ describe("P1-A Cycle 2 provisioning contract", () => {
     expect(source).toContain("createApprovedRevisionGraph(tx, revision, skills)");
     expect(source).toContain("studentAssignmentsCreated: 0");
     expect(source).toContain('oldAssignmentsAndAttempts: "PRESERVED"');
+  });
+
+  it("limits the explicit no-backup risk path to the exact approved R3 release", async () => {
+    const source = await seedSource();
+    expect(source).toContain(
+      'const R3_NO_BACKUP_APPLY_MODE = "APPLY_NO_VERIFIED_BACKUP_OWNER_ACCEPTED"',
+    );
+    expect(source).toContain('const R3_NO_BACKUP_CONFIRMATION = "NO_VERIFIED_PRODUCTION_BACKUP"');
+    expect(source).toContain("R3_NO_BACKUP_RISK_ACCEPTANCE");
+    expect(source).toContain("if (!approvedRevisionV3Mode)");
+    expect(source).toContain("releaseId !== EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID");
+    expect(source).toContain("yedeksiz risk kabulü yalnızca Cycle 2 R3 için kullanılabilir");
   });
 });

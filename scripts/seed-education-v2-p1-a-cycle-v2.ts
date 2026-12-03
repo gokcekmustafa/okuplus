@@ -70,10 +70,17 @@ const PRODUCTION_RELEASE_ID_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_RELEASE
 const PRODUCTION_APPROVAL_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_APPROVAL";
 const APPROVED_FINGERPRINT_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_TARGET_FINGERPRINT";
 const PRODUCTION_BACKUP_CONFIRMATION_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_BACKUP_CONFIRMATION";
+const PRODUCTION_APPLY_MODE_ENV = "EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_APPLY_MODE";
+const PRODUCTION_NO_BACKUP_RISK_ACCEPTANCE_ENV =
+  "EDUCATION_V2_P1_A_CYCLE_V2_NO_BACKUP_RISK_ACCEPTANCE";
 const PRODUCTION_CONFIRMATION = approvedRevisionV3Mode
   ? "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_PRODUCTION_RELEASE"
   : "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_EDITORIAL_RELEASE";
 const BACKUP_CONFIRMATION = "I_HAVE_VERIFIED_PRODUCTION_BACKUP_AND_ROLLBACK";
+const R3_NO_BACKUP_APPLY_MODE = "APPLY_NO_VERIFIED_BACKUP_OWNER_ACCEPTED";
+const R3_NO_BACKUP_CONFIRMATION = "NO_VERIFIED_PRODUCTION_BACKUP";
+const R3_NO_BACKUP_RISK_ACCEPTANCE =
+  "I_ACCEPT_THE_RISK_OF_APPLYING_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_WITHOUT_A_VERIFIED_PRODUCTION_BACKUP";
 
 type TargetEnvironment = "TEST" | "PRODUCTION";
 type Target = CatalogTarget & { approvedTarget: CatalogTarget; approvedFingerprint: string };
@@ -141,15 +148,38 @@ function readTarget(): Target | null {
   if (environment === "PRODUCTION") {
     const expectedDatabase = required(PRODUCTION_DATABASE_NAME_ENV);
     const expectedHost = required(PRODUCTION_DATABASE_HOST_ENV).toLowerCase().replace(/\.$/u, "");
-    required(PRODUCTION_RELEASE_ID_ENV);
+    const releaseId = required(PRODUCTION_RELEASE_ID_ENV);
+    if (approvedRevisionV3Mode && releaseId !== EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID) {
+      fail(`production release id=${EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID} gerekli`);
+    }
     if (target.database !== expectedDatabase || target.host !== expectedHost) {
       fail("production database kimliği beklenen Cycle 2 hedefiyle eşleşmiyor");
     }
     if (!dryRun && process.env[PRODUCTION_APPROVAL_ENV] !== PRODUCTION_CONFIRMATION) {
       fail(`production editorial approval=${PRODUCTION_CONFIRMATION} gerekli`);
     }
-    if (!dryRun && process.env[PRODUCTION_BACKUP_CONFIRMATION_ENV] !== BACKUP_CONFIRMATION) {
-      fail(`production backup/rollback confirmation=${BACKUP_CONFIRMATION} gerekli`);
+    if (!dryRun) {
+      const applyMode = process.env[PRODUCTION_APPLY_MODE_ENV]?.trim();
+      const backupConfirmation = process.env[PRODUCTION_BACKUP_CONFIRMATION_ENV]?.trim();
+      const riskAcceptance = process.env[PRODUCTION_NO_BACKUP_RISK_ACCEPTANCE_ENV]?.trim();
+      if (applyMode === R3_NO_BACKUP_APPLY_MODE) {
+        if (!approvedRevisionV3Mode) {
+          fail("yedeksiz risk kabulü yalnızca Cycle 2 R3 için kullanılabilir");
+        }
+        if (backupConfirmation !== R3_NO_BACKUP_CONFIRMATION) {
+          fail(`production backup durumu açıkça ${R3_NO_BACKUP_CONFIRMATION} olmalı`);
+        }
+        if (riskAcceptance !== R3_NO_BACKUP_RISK_ACCEPTANCE) {
+          fail("Cycle 2 R3 yedeksiz yayın riskinin ayrı ürün sahibi kabulü gerekli");
+        }
+      } else {
+        if (backupConfirmation !== BACKUP_CONFIRMATION) {
+          fail(`production backup/rollback confirmation=${BACKUP_CONFIRMATION} gerekli`);
+        }
+        if (riskAcceptance) {
+          fail("yedeksiz yayın risk kabulü yalnızca özel Cycle 2 R3 modunda kullanılabilir");
+        }
+      }
     }
   }
   return { ...target, approvedTarget, approvedFingerprint };

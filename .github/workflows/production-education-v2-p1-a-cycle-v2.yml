@@ -10,9 +10,10 @@ on:
         options:
           - PLAN_ONLY
           - APPLY
+          - APPLY_NO_VERIFIED_BACKUP_OWNER_ACCEPTED
         default: PLAN_ONLY
       confirm_cycle2:
-        description: "Type PLAN_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3 or APPLY_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3"
+        description: "Type the PLAN_ONLY, standard APPLY, or R3 no-backup APPLY confirmation token for the selected operation"
         required: true
         type: string
       production_release_id:
@@ -24,8 +25,12 @@ on:
         required: false
         type: string
       production_backup_confirmation:
-        description: "PLAN_ONLY: READ_ONLY_NO_WRITE. APPLY: I_HAVE_VERIFIED_PRODUCTION_BACKUP_AND_ROLLBACK"
+        description: "PLAN_ONLY: READ_ONLY_NO_WRITE. APPLY: I_HAVE_VERIFIED_PRODUCTION_BACKUP_AND_ROLLBACK. R3 no-backup APPLY: NO_VERIFIED_PRODUCTION_BACKUP"
         required: true
+        type: string
+      production_no_backup_risk_acceptance:
+        description: "Only for the R3 no-backup option: I_ACCEPT_THE_RISK_OF_APPLYING_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_WITHOUT_A_VERIFIED_PRODUCTION_BACKUP"
+        required: false
         type: string
 
 permissions:
@@ -62,6 +67,8 @@ jobs:
       EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_APPROVAL: ${{ inputs.production_editorial_approval }}
       EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_TARGET_FINGERPRINT: ${{ vars.PRODUCTION_DB_APPROVED_TARGET_FINGERPRINT }}
       EDUCATION_V2_P1_A_CYCLE_V2_BACKUP_CONFIRMATION: ${{ inputs.production_backup_confirmation }}
+      EDUCATION_V2_P1_A_CYCLE_V2_PRODUCTION_APPLY_MODE: ${{ inputs.operation }}
+      EDUCATION_V2_P1_A_CYCLE_V2_NO_BACKUP_RISK_ACCEPTANCE: ${{ inputs.production_no_backup_risk_acceptance }}
 
     steps:
       - name: Checkout selected master release
@@ -85,6 +92,7 @@ jobs:
           CYCLE2_BACKUP_CONFIRMATION: ${{ inputs.production_backup_confirmation }}
           CYCLE2_EDITORIAL_APPROVAL: ${{ inputs.production_editorial_approval }}
           CYCLE2_RELEASE_ID: ${{ inputs.production_release_id }}
+          CYCLE2_NO_BACKUP_RISK_ACCEPTANCE: ${{ inputs.production_no_backup_risk_acceptance }}
         shell: bash
         run: |
           set -euo pipefail
@@ -101,19 +109,30 @@ jobs:
           test -n "${PRODUCTION_DB_APPROVED_PORT}"
           test -n "${PRODUCTION_DB_APPROVED_DATABASE}"
           test -n "${PRODUCTION_DB_APPROVED_USER}"
-          test -n "${CYCLE2_RELEASE_ID}"
+          test "${CYCLE2_RELEASE_ID}" = "OKU-EDUCATION-V2-P1-A-MEANING-STRUCTURE-CYCLE-2-APPROVED-REVISION-3"
           [[ "${PRODUCTION_DB_APPROVED_TARGET_FINGERPRINT}" =~ ^[0-9a-fA-F]{64}$ ]]
           case "${CYCLE2_OPERATION}" in
             PLAN_ONLY)
               test "${CYCLE2_CONFIRMATION}" = "PLAN_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3"
               test "${CYCLE2_BACKUP_CONFIRMATION}" = "READ_ONLY_NO_WRITE"
+              test -z "${CYCLE2_NO_BACKUP_RISK_ACCEPTANCE}"
               echo "BACKUP_RESTORE_EVIDENCE=NOT_REQUIRED_FOR_READ_ONLY_PLAN" >> "${GITHUB_STEP_SUMMARY}"
               ;;
             APPLY)
               test "${CYCLE2_CONFIRMATION}" = "APPLY_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3"
               test "${CYCLE2_EDITORIAL_APPROVAL}" = "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_PRODUCTION_RELEASE"
               test "${CYCLE2_BACKUP_CONFIRMATION}" = "I_HAVE_VERIFIED_PRODUCTION_BACKUP_AND_ROLLBACK"
+              test -z "${CYCLE2_NO_BACKUP_RISK_ACCEPTANCE}"
               echo "BACKUP_RESTORE_EVIDENCE=OPERATOR_VERIFIED" >> "${GITHUB_STEP_SUMMARY}"
+              ;;
+            APPLY_NO_VERIFIED_BACKUP_OWNER_ACCEPTED)
+              test "${CYCLE2_CONFIRMATION}" = "APPLY_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_WITHOUT_VERIFIED_BACKUP"
+              test "${CYCLE2_EDITORIAL_APPROVAL}" = "I_HAVE_REVIEWED_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_PRODUCTION_RELEASE"
+              test "${CYCLE2_BACKUP_CONFIRMATION}" = "NO_VERIFIED_PRODUCTION_BACKUP"
+              test "${CYCLE2_NO_BACKUP_RISK_ACCEPTANCE}" = "I_ACCEPT_THE_RISK_OF_APPLYING_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_WITHOUT_A_VERIFIED_PRODUCTION_BACKUP"
+              echo "BACKUP_RESTORE_EVIDENCE=NOT_AVAILABLE" >> "${GITHUB_STEP_SUMMARY}"
+              echo "NO_BACKUP_RISK_ACCEPTANCE=OWNER_TYPED_REQUIRED_TOKEN" >> "${GITHUB_STEP_SUMMARY}"
+              echo "NO_BACKUP_RISK_ACCEPTANCE_REQUESTED_BY=${GITHUB_ACTOR}" >> "${GITHUB_STEP_SUMMARY}"
               ;;
             *)
               echo "FAIL: invalid Cycle 2 operation"
@@ -179,7 +198,7 @@ jobs:
           cat cycle2-plan-before.json >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Apply approved revision 3 graph only
-        if: ${{ inputs.operation == 'APPLY' }}
+        if: ${{ inputs.operation == 'APPLY' || inputs.operation == 'APPLY_NO_VERIFIED_BACKUP_OWNER_ACCEPTED' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -195,7 +214,7 @@ jobs:
           cat cycle2-apply.json >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Verify approved revision 3 graph postconditions
-        if: ${{ inputs.operation == 'APPLY' }}
+        if: ${{ inputs.operation == 'APPLY' || inputs.operation == 'APPLY_NO_VERIFIED_BACKUP_OWNER_ACCEPTED' }}
         shell: bash
         run: |
           set -euo pipefail

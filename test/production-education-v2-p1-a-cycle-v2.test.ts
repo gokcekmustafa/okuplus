@@ -46,6 +46,24 @@ describe("protected Cycle 2 production provision workflow", () => {
     );
   });
 
+  it("offers a separately acknowledged no-backup option only for the immutable R3 release", () => {
+    expect(workflow).toContain("APPLY_NO_VERIFIED_BACKUP_OWNER_ACCEPTED");
+    expect(workflow).toContain("NO_VERIFIED_PRODUCTION_BACKUP");
+    expect(workflow).toContain(
+      "I_ACCEPT_THE_RISK_OF_APPLYING_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_WITHOUT_A_VERIFIED_PRODUCTION_BACKUP",
+    );
+    expect(workflow).toContain(
+      "APPLY_EDUCATION_V2_P1_A_CYCLE_2_APPROVED_REVISION_3_WITHOUT_VERIFIED_BACKUP",
+    );
+    expect(workflow).toContain(
+      'test "${CYCLE2_RELEASE_ID}" = "OKU-EDUCATION-V2-P1-A-MEANING-STRUCTURE-CYCLE-2-APPROVED-REVISION-3"',
+    );
+    expect(workflow).toContain('echo "BACKUP_RESTORE_EVIDENCE=NOT_AVAILABLE"');
+    expect(workflow).toContain("inputs.operation == 'APPLY_NO_VERIFIED_BACKUP_OWNER_ACCEPTED'");
+    expect(workflow).toContain("PRODUCTION_DB_APPROVED_TARGET_FINGERPRINT");
+    expect(workflow).toContain("--dry-run");
+  });
+
   it("verifies the complete graph after apply without exposing secrets", () => {
     expect(workflow).toContain("cycle2-plan-after.json");
     expect(workflow).toContain("CYCLE2_GRAPH_POSTCONDITION=EXISTING");
