@@ -84,6 +84,25 @@ describe("P1-A Cycle 2 provisioning contract", () => {
     expect(source).toContain('oldAssignmentsAndAttempts: "PRESERVED"');
   });
 
+  it("keeps question positions zero-based while learning-step positions stay one-based", async () => {
+    const source = await seedSource();
+    const revisionPlan = source.slice(
+      source.indexOf("function approvedRevisionPlanRecords("),
+      source.indexOf("function canonicalJson("),
+    );
+    const baseGraphCheck = source.slice(
+      source.indexOf("async function approvedRevisionBaseReady("),
+      source.indexOf("async function approvedRevisionGraphState("),
+    );
+    expect(revisionPlan).toContain("position: index,");
+    expect(revisionPlan).toContain("position: plan.position");
+    expect(revisionPlan).not.toContain("position: index + 1");
+    expect(baseGraphCheck).toContain("position: index,");
+    expect(baseGraphCheck).toContain("item.position === expected.position");
+    expect(baseGraphCheck).toContain("item.position === unit.steps.findIndex");
+    expect(source).toContain("position: question.position,");
+  });
+
   it("limits the explicit no-backup risk path to the exact approved R3 release", async () => {
     const source = await seedSource();
     expect(source).toContain(

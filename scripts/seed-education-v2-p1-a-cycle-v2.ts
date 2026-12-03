@@ -975,7 +975,7 @@ function approvedRevisionPlanRecords(
           key: question.key,
           questionId: p1ACycleV2QuestionId(exercise.key, question.key),
           questionVersionId: p1ACycleV2QuestionVersionId(exercise.key, question.key),
-          position: index + 1,
+          position: index,
         };
       }
       const skillId = skillByCode.get(approved.skillCode);
@@ -1096,7 +1096,7 @@ async function approvedRevisionBaseReady(
     exercise.questions.map((question, index) => ({
       exerciseKey: exercise.key,
       question,
-      position: index + 1,
+      position: index,
       questionId: p1ACycleV2QuestionId(exercise.key, question.key),
       questionVersionId: p1ACycleV2QuestionVersionId(exercise.key, question.key),
       contentId: p1ACycleV2Id(

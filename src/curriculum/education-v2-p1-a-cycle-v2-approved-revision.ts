@@ -69,7 +69,7 @@ export const EXCLUDED_UNAPPROVED_CYCLE_2_OPTION_KEYS = [
 /** Existing Question rows keep their historical skill links for prior results. */
 export const APPROVED_CYCLE_2_SKILL_IDENTITY_CHANGES = {
   "p1a-v2-assessment-3": { previousSkillCode: "RC_MAIN_IDEA", approvedSkillCode: "RC_INFERENCE" },
-  "p1a-v2-assessment-4": { previousSkillCode: "RC_DETAIL", approvedSkillCode: "RC_INFERENCE" },
+  "p1a-v2-assessment-4": { previousSkillCode: "RC_MAIN_IDEA", approvedSkillCode: "RC_INFERENCE" },
 } as const;
 
 const revisionPrefix = "edu-v2-p1-a-cycle-2-approved-r3";
@@ -80,7 +80,7 @@ const baseQuestions = EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.exercises.flatMap((exer
   exercise.questions.map((question, index) => ({
     exercise,
     question,
-    position: index + 1,
+    position: index,
     content: EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.content.find(
       (candidate) => candidate.key === exercise.contentKey,
     )!,

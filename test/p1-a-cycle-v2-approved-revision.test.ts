@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   APPROVED_CYCLE_2_QUESTION_KEYS,
+  APPROVED_CYCLE_2_QUESTION_REVISIONS,
   APPROVED_CYCLE_2_SKILL_IDENTITY_CHANGES,
   EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID,
   EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_MANIFEST,
@@ -34,7 +35,7 @@ import {
 const approvedQuestionByKey = new Map(
   EDUCATION_V2_P1_A_CYCLE_V2_PROGRAM.exercises.flatMap((exercise) =>
     exercise.questions.map(
-      (question, index) => [question.key, { exercise, question, position: index + 1 }] as const,
+      (question, index) => [question.key, { exercise, question, position: index }] as const,
     ),
   ),
 );
@@ -101,6 +102,25 @@ describe("P1-A Cycle 2 approved revision release", () => {
       expect(identityChange.previousSkillCode).not.toBe(identityChange.approvedSkillCode);
       expect(approvedRevisionQuestionId(key)).not.toBe(
         p1ACycleV2QuestionId(approvedQuestionByKey.get(key)!.exercise.key, key),
+      );
+    }
+    expect(APPROVED_CYCLE_2_SKILL_IDENTITY_CHANGES["p1a-v2-assessment-4"]).toEqual({
+      previousSkillCode: "RC_MAIN_IDEA",
+      approvedSkillCode: "RC_INFERENCE",
+    });
+    for (const key of ["p1a-v2-assessment-3", "p1a-v2-assessment-4"]) {
+      const revision = APPROVED_CYCLE_2_QUESTION_REVISIONS.find((item) => item.key === key);
+      expect(revision?.skillCode).toBe("RC_INFERENCE");
+    }
+  });
+
+  it("uses zero-based question positions for revised identities", () => {
+    for (const key of APPROVED_CYCLE_2_QUESTION_KEYS) {
+      const source = approvedQuestionByKey.get(key)!;
+      const revision = APPROVED_CYCLE_2_QUESTION_REVISIONS.find((item) => item.key === key);
+      expect(revision?.position).toBe(source.position);
+      expect(revision?.position).toBe(
+        source.exercise.questions.findIndex((question) => question.key === key),
       );
     }
   });
