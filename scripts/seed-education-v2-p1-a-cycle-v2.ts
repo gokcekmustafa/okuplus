@@ -1835,7 +1835,7 @@ async function approvedRevisionGraphState(
       assessment:
         actual.assessmentId ===
         (step.assessmentKey ? assessmentIdByKey.get(step.assessmentKey) : null),
-      skill: actual.skillId === (skillCode ? skillByCode.get(skillCode) : undefined),
+      skill: actual.skillId === (skillCode ? skillByCode.get(skillCode) : null),
       completionRule: sameJson(actual.completionRule, expectedRule),
     };
     return {

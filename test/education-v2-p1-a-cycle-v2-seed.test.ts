@@ -122,6 +122,9 @@ describe("P1-A Cycle 2 provisioning contract", () => {
     );
     expect(graphCheck).toContain("skills: Array<{ id: string; code: string }>");
     expect(graphCheck).toContain("new Map(skills.map((skill) => [skill.code, skill.id]))");
+    expect(graphCheck).toContain(
+      "actual.skillId === (skillCode ? skillByCode.get(skillCode) : null)",
+    );
     expect(source).toContain("approvedRevisionGraphState(tx, revision, skills)");
   });
 
