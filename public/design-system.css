@@ -4455,7 +4455,7 @@ dialog::backdrop {
 .student-detail-modal-dialog .analytics-question-card {
   min-width: 0;
   padding: 14px;
-  border: 1px solid var(--ui-line);
+  border: 2px solid var(--ui-line);
   border-radius: 13px;
   background: var(--ui-surface);
 }
@@ -4624,4 +4624,34 @@ dialog::backdrop {
   .student-detail-modal-dialog .analytics-question-facts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.student-detail-modal-dialog .student-analytics-levels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.student-detail-modal-dialog .student-analytics-level-card {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 13px;
+  background: var(--ui-surface);
+}
+
+.student-detail-modal-dialog .student-analytics-level-card > span {
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.student-detail-modal-dialog .student-analytics-level-card > strong {
+  color: var(--ui-ink);
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }

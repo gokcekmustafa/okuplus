@@ -9943,7 +9943,7 @@ async function openStudentDetail(id, options = {}) {
       throw new Error("Öğrenci ve analitik bilgileri eşleşmedi. Ayrıntıyı yeniden açın.");
     }
     studentDetailCurrent = detail;
-    renderStudentDetail(detail);
+    renderStudentDetail(detail, { analyticsMode: Boolean(options.analyticsData) });
     if (options.analyticsData) renderStudentDetailAnalytics(options.analyticsData);
   } catch (err) {
     if (requestId !== studentDetailRequest || (options.isCurrent && !options.isCurrent()))
@@ -9957,7 +9957,8 @@ async function openStudentDetail(id, options = {}) {
   return requestId === studentDetailRequest;
 }
 
-function renderStudentDetail(d) {
+function renderStudentDetail(d, options = {}) {
+  const analyticsMode = options.analyticsMode === true;
   $("student-detail-title").textContent = d.user.displayName;
 
   const infoRows = [
@@ -9977,6 +9978,9 @@ function renderStudentDetail(d) {
   ];
 
   const memberships = d.memberships ?? [];
+  const activeInstitutionMemberships = memberships.filter(
+    (membership) => membership.tenantType === "ORGANIZATION" && membership.status === "ACTIVE",
+  );
   const membershipRows = memberships.length
     ? memberships
         .map(
@@ -9990,6 +9994,17 @@ function renderStudentDetail(d) {
         )
         .join("")
     : '<tr><td colspan="4" class="empty-cell">Üyelik yok.</td></tr>';
+  const activeInstitutionRows = activeInstitutionMemberships
+    .map(
+      (membership) => `
+      <tr>
+        <td>${escapeHtml(membership.tenantName)}</td>
+        <td>${tenantTypeLabel(membership.tenantType)}</td>
+        <td>${MEMBERSHIP_ROLE_LABELS[membership.role] ?? escapeHtml(membership.role)}</td>
+        <td>${membershipStatusBadge(membership.status)}</td>
+      </tr>`,
+    )
+    .join("");
 
   const profile = d.profile;
   const profileRows = [
@@ -10023,24 +10038,26 @@ function renderStudentDetail(d) {
         .join("")
     : '<tr><td colspan="6" class="empty-cell">Sınıf kaydı yok.</td></tr>';
 
-  $("student-detail-body").innerHTML = `
-    ${canAccessPage("analytics") ? `<section class="detail-section student-analytics-workspace" aria-labelledby="student-detail-analytics-title"><div class="detail-section-heading"><div><h4 id="student-detail-analytics-title">Öğrenci analitiği</h4><p class="muted">Öğrenme yolu, performans ve son etkinlik bu öğrenci ayrıntısında görüntülenir.</p></div><button type="button" class="btn btn-ghost btn-sm" data-student-analytics-id="${escapeHtml(d.user.id)}">Analitiği yükle</button></div><div id="student-detail-analytics-content" class="student-detail-analytics-content"><p class="muted">Analitiği görüntülemek için “Analitiği yükle”yi seçin.</p></div></section>` : ""}
+  const personalInfoSection = `
     <section class="detail-section">
       <h4>Kişisel Bilgiler</h4>
       <dl class="info-grid">${infoRows
-        .slice(0, 4)
+        .slice(0, analyticsMode ? 3 : 4)
         .map(([k, v]) => `<div class="info-item"><dt>${k}</dt><dd>${v}</dd></div>`)
         .join("")}</dl>
-    </section>
-
+    </section>`;
+  const analyticsSection = canAccessPage("analytics")
+    ? `<section class="detail-section student-analytics-workspace" aria-labelledby="student-detail-analytics-title"><div class="detail-section-heading"><div><h4 id="student-detail-analytics-title">Öğrenci analitiği</h4><p class="muted">Öğrenme yolu, başarı ve uygulama kullanımı.</p></div>${analyticsMode ? "" : `<button type="button" class="btn btn-ghost btn-sm" data-student-analytics-id="${escapeHtml(d.user.id)}">Analitiği yükle</button>`}</div><div id="student-detail-analytics-content" class="student-detail-analytics-content"><p class="muted">Analitiği görüntülemek için “Analitiği yükle”yi seçin.</p></div></section>`
+    : "";
+  const accountSection = `
     <section class="detail-section">
       <h4>Hesap Bilgileri</h4>
       <dl class="info-grid">${infoRows
         .slice(4)
         .map(([k, v]) => `<div class="info-item"><dt>${k}</dt><dd>${v}</dd></div>`)
         .join("")}</dl>
-    </section>
-
+    </section>`;
+  const institutionSection = `
     <section class="detail-section">
       <h4>Kurumlar</h4>
       <div class="card table-card">
@@ -10051,15 +10068,26 @@ function renderStudentDetail(d) {
           <tbody>${membershipRows}</tbody>
         </table>
       </div>
-    </section>
-
+    </section>`;
+  const analyticsInstitutionSection = activeInstitutionMemberships.length
+    ? `<section class="detail-section">
+      <h4>Kurumlar</h4>
+      <div class="card table-card">
+        <table class="data-table">
+          <thead><tr><th>Kurum</th><th>Tip</th><th>Rol</th><th>Durum</th></tr></thead>
+          <tbody>${activeInstitutionRows}</tbody>
+        </table>
+      </div>
+    </section>`
+    : "";
+  const profileSection = `
     <section class="detail-section">
       <h4>Öğrenci Profili</h4>
       <dl class="info-grid">${profileRows
         .map(([k, v]) => `<div class="info-item"><dt>${k}</dt><dd>${v}</dd></div>`)
         .join("")}</dl>
-    </section>
-
+    </section>`;
+  const enrollmentSection = `
     <section class="detail-section">
       <h4>Sınıf Kayıtları</h4>
       <div class="enrollment-add-row">
@@ -10083,7 +10111,11 @@ function renderStudentDetail(d) {
       </div>
     </section>`;
 
-  void populateEnrollmentAddYear(d.tenant.id);
+  $("student-detail-body").innerHTML = analyticsMode
+    ? `${personalInfoSection}${analyticsSection}${analyticsInstitutionSection}`
+    : `${analyticsSection}${personalInfoSection}${accountSection}${institutionSection}${profileSection}${enrollmentSection}`;
+
+  if (!analyticsMode) void populateEnrollmentAddYear(d.tenant.id);
 }
 
 function enrollmentStatusOptions() {
@@ -10095,6 +10127,13 @@ function enrollmentStatusOptions() {
 function renderStudentDetailAnalytics(data) {
   const panel = $("student-detail-analytics-content");
   if (!panel) return;
+  const profile = studentDetailCurrent?.profile;
+  const currentLevel = profile?.currentLevel?.name
+    ? escapeHtml(profile.currentLevel.name)
+    : "Belirlenmedi";
+  const targetLevel = profile?.targetLevel?.name
+    ? escapeHtml(profile.targetLevel.name)
+    : "Belirlenmedi";
   const performance = data.performance;
   const correctRatio =
     performance.correctRatio === null ? "Veri yok" : `%${performance.correctRatio}`;
@@ -10161,6 +10200,10 @@ function renderStudentDetailAnalytics(data) {
     : "";
 
   panel.innerHTML = `
+    <section class="student-analytics-levels" aria-label="Öğrenci gelişim seviyesi">
+      <article class="student-analytics-level-card"><span>Gelişim seviyesi</span><strong>${currentLevel}</strong></article>
+      <article class="student-analytics-level-card"><span>Hedef seviye</span><strong>${targetLevel}</strong></article>
+    </section>
     <p class="student-analytics-period">Analiz dönemi <strong>${escapeHtml(formatDateTime(data.period.from))} – ${escapeHtml(formatDateTime(data.period.to))}</strong></p>
     <section class="student-analytics-summary" aria-labelledby="student-analytics-summary-title">
       <h5 id="student-analytics-summary-title">Performans özeti</h5>
@@ -10340,7 +10383,10 @@ async function loadStudentDetailAnalytics(studentId) {
         `/admin/analytics/students/${encodeURIComponent(studentId)}?${query.toString()}`,
       ),
     );
-    if (studentDetailCurrent?.user?.id === studentId) renderStudentDetailAnalytics(data);
+    if (studentDetailCurrent?.user?.id === studentId) {
+      renderStudentDetail(studentDetailCurrent, { analyticsMode: true });
+      renderStudentDetailAnalytics(data);
+    }
   } catch (error) {
     if (studentDetailCurrent?.user?.id === studentId) {
       panel.innerHTML = `<p class="error" role="alert">${escapeHtml(error?.message ?? "Öğrenci analitiği yüklenemedi.")}</p>`;
