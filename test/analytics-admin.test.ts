@@ -306,7 +306,9 @@ describe.skipIf(!process.env.DATABASE_URL)("admin student analytics", () => {
       expect(overview.statusCode).toBe(200);
       expect(overview.json().data.overview.activeStudents).toBeGreaterThanOrEqual(1);
     } finally {
-      await prisma.pilotEvent.deleteMany({ where: { tenantId: TENANT_INDIVIDUAL, clientEventId: eventId } });
+      await prisma.pilotEvent.deleteMany({
+        where: { tenantId: TENANT_INDIVIDUAL, clientEventId: eventId },
+      });
       await prisma.tenant.update({
         where: { id: TENANT_INDIVIDUAL },
         data: { status: "ACTIVE" },

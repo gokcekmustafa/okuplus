@@ -1687,26 +1687,26 @@ async function approvedRevisionGraphState(
       const question = questionById.get(expected.questionId);
       identityMatches = Boolean(
         question &&
-          question.contentId === expected.contentId &&
-          question.position === expected.position &&
-          question.type === "MULTIPLE_CHOICE" &&
-          question.skillId === skillByCode.get(expected.skillCode) &&
-          question.status === "PUBLISHED",
+        question.contentId === expected.contentId &&
+        question.position === expected.position &&
+        question.type === "MULTIPLE_CHOICE" &&
+        question.skillId === skillByCode.get(expected.skillCode) &&
+        question.status === "PUBLISHED",
       );
     }
     const version = questionVersionById.get(expected.questionVersionId);
     const versionMatches = Boolean(
       version &&
-        version.questionId === expected.questionId &&
-        version.contentVersionId === expected.contentVersionId &&
-        version.version === expected.questionVersion &&
-        version.prompt === expected.question.prompt &&
-        sameJson(version.options, expected.question.options) &&
-        sameJson(version.correctAnswer, approvedRevisionAnswer(expected.question)) &&
-        version.explanation === expected.question.explanation &&
-        version.hint === expected.question.hint &&
-        version.difficulty === expected.question.difficulty &&
-        version.status === "PUBLISHED",
+      version.questionId === expected.questionId &&
+      version.contentVersionId === expected.contentVersionId &&
+      version.version === expected.questionVersion &&
+      version.prompt === expected.question.prompt &&
+      sameJson(version.options, expected.question.options) &&
+      sameJson(version.correctAnswer, approvedRevisionAnswer(expected.question)) &&
+      version.explanation === expected.question.explanation &&
+      version.hint === expected.question.hint &&
+      version.difficulty === expected.question.difficulty &&
+      version.status === "PUBLISHED",
     );
     return { key: expected.key, matches: identityMatches && versionMatches };
   });
@@ -1740,16 +1740,15 @@ async function approvedRevisionGraphState(
   );
   const questionKeyByVersionId = new Map(
     revision.exercises.flatMap((exercise) =>
-      exercise.questions.map((question) => [
-        question.questionVersionId,
-        `${exercise.exercise.key}/${question.key}`,
-      ] as const),
+      exercise.questions.map(
+        (question) =>
+          [question.questionVersionId, `${exercise.exercise.key}/${question.key}`] as const,
+      ),
     ),
   );
   const templateQuestionChecks = expectedTemplateQuestions.map((expected) => ({
     key: questionKeyByVersionId.get(expected.questionVersionId) ?? "unknown-question",
-    matches:
-      templateQuestions.filter((actual) => sameJson(actual, expected)).length === 1,
+    matches: templateQuestions.filter((actual) => sameJson(actual, expected)).length === 1,
   }));
   const exactTemplateQuestions =
     templateQuestions.length === expectedTemplateQuestions.length &&
@@ -1809,7 +1808,8 @@ async function approvedRevisionGraphState(
     const checks = {
       tenant: actual.tenantId === null,
       unit: actual.unitId === approvedRevisionUnitId(unit.code),
-      stableKey: actual.stableKey === `${EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID}:${step.key}`,
+      stableKey:
+        actual.stableKey === `${EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_ID}:${step.key}`,
       title: actual.title === step.title,
       position: actual.position === index + 1,
       type: actual.type === step.type,
