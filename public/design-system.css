@@ -4130,3 +4130,498 @@ dialog::backdrop {
     flex: 1 1 170px;
   }
 }
+
+/* Analytics layouts use a stable grid so long labels and filter groups never overlap. */
+.app:not(.student-shell) #page-analytics .analytics-page-head {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(420px, 1fr);
+  grid-template-areas: "intro range" "help filters";
+  align-items: center;
+  gap: 14px 24px;
+  margin-bottom: 22px;
+}
+
+.app:not(.student-shell) #page-analytics .analytics-page-head > div:first-child {
+  grid-area: intro;
+  align-self: end;
+}
+
+.app:not(.student-shell) #page-analytics .analytics-range-controls {
+  grid-area: range;
+  justify-content: flex-end;
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  background: var(--ui-surface);
+}
+
+.app:not(.student-shell) #page-analytics .analytics-filter-controls {
+  grid-area: filters;
+  justify-content: flex-end;
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  background: var(--ui-surface);
+}
+
+.app:not(.student-shell) #page-analytics .analytics-range-controls .field,
+.app:not(.student-shell) #page-analytics .analytics-filter-controls .field {
+  min-width: 0;
+  flex: 1 1 145px;
+}
+
+.app:not(.student-shell) #page-analytics .analytics-range-controls .btn {
+  flex: 0 0 auto;
+}
+
+.app:not(.student-shell) #page-analytics .analytics-range-help {
+  grid-area: help;
+  max-width: 62ch;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.app:not(.student-shell) #page-analytics .analytics-kpi-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.app:not(.student-shell) #page-analytics .management-kpi-card {
+  min-height: 96px;
+  padding: 14px 16px;
+  align-content: center;
+}
+
+.app:not(.student-shell) #page-analytics .management-kpi-value {
+  min-width: 0;
+  font-size: clamp(18px, 1.6vw, 22px);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.student-detail-modal-dialog .student-analytics-workspace {
+  min-width: 0;
+  margin: 0 0 18px;
+  padding: 18px;
+  border: 1px solid var(--ui-line);
+  border-radius: 16px;
+  color: var(--ui-ink);
+  background: var(--ui-surface);
+  box-shadow: none;
+}
+
+.student-detail-modal-dialog .student-analytics-workspace > .detail-section-heading {
+  align-items: center;
+  margin: 0 0 16px;
+}
+
+.student-detail-modal-dialog #student-detail-analytics-title {
+  margin: 0;
+  color: var(--ui-ink);
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+.student-detail-modal-dialog .student-analytics-workspace > .detail-section-heading p {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.student-detail-modal-dialog .student-detail-analytics-content {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.student-detail-modal-dialog .student-analytics-period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 11px;
+  color: var(--ui-muted);
+  background: var(--ui-canvas);
+  font-size: 12px;
+}
+
+.student-detail-modal-dialog .student-analytics-period strong {
+  color: var(--ui-ink);
+  font-weight: 650;
+}
+
+.student-detail-modal-dialog .student-analytics-summary,
+.student-detail-modal-dialog .student-analytics-panel,
+.student-detail-modal-dialog .student-analytics-question-section {
+  min-width: 0;
+}
+
+.student-detail-modal-dialog .student-analytics-summary > h5,
+.student-detail-modal-dialog .student-analytics-panel-heading h5,
+.student-detail-modal-dialog .student-analytics-question-section h5 {
+  margin: 0;
+  color: var(--ui-ink);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.student-detail-modal-dialog .student-analytics-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 10px 0 0;
+}
+
+.student-detail-modal-dialog .student-analytics-metrics article {
+  min-width: 0;
+  min-height: 86px;
+  align-content: start;
+  gap: 5px;
+  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-surface);
+}
+
+.student-detail-modal-dialog .student-analytics-metrics article span {
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.student-detail-modal-dialog .student-analytics-metrics article strong {
+  min-width: 0;
+  color: var(--ui-ink);
+  font-size: clamp(16px, 1.7vw, 20px);
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.student-detail-modal-dialog .student-analytics-metrics article small {
+  color: var(--ui-muted);
+  font-size: 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.student-detail-modal-dialog .student-analytics-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.student-detail-modal-dialog .student-analytics-panel {
+  padding: 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  background: var(--ui-surface);
+}
+
+.student-detail-modal-dialog .student-analytics-panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-bottom: 10px;
+}
+
+.student-detail-modal-dialog .student-analytics-panel-heading > span {
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.student-detail-modal-dialog .student-analytics-table {
+  min-width: 450px;
+  font-size: 12px;
+}
+
+.student-detail-modal-dialog .student-analytics-table th,
+.student-detail-modal-dialog .student-analytics-table td {
+  padding: 9px 10px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.student-detail-modal-dialog .student-analytics-progress-cell {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  min-width: 86px;
+}
+
+.student-detail-modal-dialog .student-analytics-progress-value {
+  color: var(--ui-muted);
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.student-detail-modal-dialog .student-analytics-progress {
+  display: block;
+  width: 76px;
+  max-width: 100%;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--ui-line);
+}
+
+.student-detail-modal-dialog .student-analytics-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ui-brand);
+}
+
+.student-detail-modal-dialog .analytics-review-note,
+.student-detail-modal-dialog .student-analytics-notes {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 12px;
+  background: var(--ui-canvas);
+}
+
+.student-detail-modal-dialog .student-analytics-notes > summary,
+.student-detail-modal-dialog .analytics-question-details > summary,
+.student-detail-modal-dialog .analytics-question-passage > summary {
+  color: var(--ui-ink);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.student-detail-modal-dialog .student-analytics-notes p {
+  margin: 8px 0 0;
+  font-size: 11px;
+}
+
+.student-detail-modal-dialog .student-analytics-question-section {
+  display: grid;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.student-detail-modal-dialog
+  .student-analytics-question-section
+  .student-analytics-panel-heading
+  p {
+  margin: 3px 0 0;
+  font-size: 11px;
+}
+
+.student-detail-modal-dialog .student-analytics-question-section .analytics-filter-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 13px;
+  background: var(--ui-canvas);
+}
+
+.student-detail-modal-dialog .student-analytics-question-section .field {
+  min-width: 0;
+}
+
+.student-detail-modal-dialog .student-analytics-question-section .field > span {
+  color: var(--ui-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.student-detail-modal-dialog #analytics-question-summary {
+  margin: 0;
+  font-size: 12px;
+}
+
+.student-detail-modal-dialog #analytics-question-history {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.student-detail-modal-dialog .analytics-question-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: 13px;
+  background: var(--ui-surface);
+}
+
+.student-detail-modal-dialog .analytics-question-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.student-detail-modal-dialog .analytics-question-card-head > div {
+  min-width: 0;
+}
+
+.student-detail-modal-dialog .analytics-question-attempt {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--ui-muted);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.student-detail-modal-dialog .analytics-question-card h6 {
+  margin: 0;
+  color: var(--ui-ink);
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.student-detail-modal-dialog .analytics-question-result {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border-radius: 99px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.student-detail-modal-dialog .analytics-question-result.is-correct {
+  color: var(--ui-success);
+  background: var(--ui-success-soft);
+}
+
+.student-detail-modal-dialog .analytics-question-result.is-incorrect {
+  color: var(--ui-danger);
+  background: var(--ui-danger-soft);
+}
+
+.student-detail-modal-dialog .analytics-question-result.is-unscored {
+  color: var(--ui-muted);
+  background: var(--ui-canvas);
+}
+
+.student-detail-modal-dialog .analytics-question-meta {
+  margin: 7px 0 0;
+  color: var(--ui-muted);
+  font-size: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.student-detail-modal-dialog .analytics-question-details {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.student-detail-modal-dialog .analytics-question-details-body {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.student-detail-modal-dialog .analytics-question-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.student-detail-modal-dialog .analytics-question-facts > div {
+  min-width: 0;
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: var(--ui-canvas);
+}
+
+.student-detail-modal-dialog .analytics-question-facts dt {
+  color: var(--ui-muted);
+  font-size: 10px;
+}
+
+.student-detail-modal-dialog .analytics-question-facts dd {
+  margin: 3px 0 0;
+  color: var(--ui-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.student-detail-modal-dialog .analytics-question-passage,
+.student-detail-modal-dialog .analytics-question-explanation {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+}
+
+.student-detail-modal-dialog .analytics-question-passage p,
+.student-detail-modal-dialog .analytics-question-explanation p {
+  margin: 7px 0 0;
+  color: var(--ui-ink);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.student-detail-modal-dialog .analytics-question-explanation > strong {
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+
+.student-detail-modal-dialog .student-analytics-question-section .insight-pagination {
+  margin-top: 0;
+}
+
+@media (max-width: 980px) {
+  .app:not(.student-shell) #page-analytics .analytics-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app:not(.student-shell) #page-analytics .analytics-page-head {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "intro" "range" "help" "filters";
+    gap: 12px;
+  }
+
+  .app:not(.student-shell) #page-analytics .analytics-range-controls,
+  .app:not(.student-shell) #page-analytics .analytics-filter-controls {
+    justify-content: flex-start;
+  }
+
+  .student-detail-modal-dialog .student-analytics-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 680px) {
+  .app:not(.student-shell) #page-analytics .analytics-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .student-detail-modal-dialog .student-analytics-workspace {
+    padding: 13px;
+  }
+
+  .student-detail-modal-dialog .student-analytics-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .student-detail-modal-dialog .student-analytics-question-section .analytics-filter-controls,
+  .student-detail-modal-dialog .analytics-question-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

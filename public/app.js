@@ -10098,31 +10098,61 @@ function renderStudentDetailAnalytics(data) {
   const performance = data.performance;
   const correctRatio =
     performance.correctRatio === null ? "Veri yok" : `%${performance.correctRatio}`;
+  const baselineScore = Number.isFinite(performance.baselineScore)
+    ? `%${Math.round(performance.baselineScore * 100)}`
+    : "Veri yok";
+  const latestScore = Number.isFinite(performance.latestMeasurementScore)
+    ? `%${Math.round(performance.latestMeasurementScore * 100)}`
+    : "Veri yok";
+  const measurementSummary =
+    baselineScore === "Veri yok" && latestScore === "Veri yok"
+      ? "Veri yok"
+      : `${baselineScore} → ${latestScore}`;
+  const improvement = !Number.isFinite(performance.improvementFromBaseline)
+    ? "Veri yok"
+    : `${performance.improvementFromBaseline > 0 ? "+" : ""}${Math.round(performance.improvementFromBaseline * 100)} puan`;
   const readingSpeed = performance.readingSpeed.available
-    ? `${performance.readingSpeed.points.at(-1)?.value ?? "—"} WPM`
+    ? `${performance.readingSpeed.points.at(-1)?.value ?? "—"} sözcük/dk`
     : "Veri yok";
   const comprehension = performance.readingComprehension.available
     ? `%${Math.round(performance.readingComprehension.points.at(-1)?.value ?? 0)}`
     : "Veri yok";
   const areaRows = data.journey.areas.length
     ? data.journey.areas
-        .map(
-          (area) =>
-            `<tr><td>${escapeHtml(area.area)}</td><td>${area.completed} / ${area.total}</td><td>${area.inProgress}</td><td>${area.locked}</td></tr>`,
-        )
+        .map((area) => {
+          const percentage = Number.isFinite(area.percentage)
+            ? Math.min(100, Math.max(0, area.percentage))
+            : null;
+          const progress =
+            percentage === null
+              ? '<span class="student-analytics-progress-value">Veri yok</span>'
+              : `<span class="student-analytics-progress-value">%${percentage}</span><span class="student-analytics-progress" role="img" aria-label="Tamamlanma yüzde ${percentage}"><span style="width:${percentage}%"></span></span>`;
+          return `<tr><td>${escapeHtml(learningPathAreaLabel(area.area, area.area))}</td><td><div class="student-analytics-progress-cell"><span>${area.completed} / ${area.total}</span>${progress}</div></td><td>${area.inProgress}</td><td>${area.locked}</td></tr>`;
+        })
         .join("")
     : '<tr><td colspan="4" class="empty-cell">Öğrenme yolu kaydı yok.</td></tr>';
   const pathRows = data.journey.paths
-    .map(
-      (path) =>
-        `<tr><td>${escapeHtml(path.title)}</td><td>${path.currentStep ? `#${path.currentStep.position} · ${escapeHtml(path.currentStep.title)}` : "Bekleyen adım yok"}</td><td>${escapeHtml(path.status)}</td></tr>`,
-    )
+    .map((path) => {
+      const completedSteps = path.steps.filter((step) => step.status === "COMPLETED").length;
+      const pathState =
+        path.steps.length > 0 && completedSteps === path.steps.length
+          ? "Tamamlandı"
+          : path.currentStep
+            ? `#${path.currentStep.position} · ${path.currentStep.title}`
+            : "Bekleyen istasyon yok";
+      return `<tr><td>${escapeHtml(studentFacingLearningPathLabel(path.title))}</td><td>${escapeHtml(pathState)}</td><td>${completedSteps} / ${path.steps.length}</td></tr>`;
+    })
     .join("");
+  const activityResultLabels = {
+    ABANDONED: "Yarıda bırakıldı",
+    EXPIRED: "Süresi doldu",
+    IN_PROGRESS: "Devam ediyor",
+  };
   const activityRows = data.activity.items.length
     ? data.activity.items
         .map(
           (item) =>
-            `<tr><td>${escapeHtml(formatDateTime(item.at))}</td><td>${escapeHtml(item.type)}</td><td>${escapeHtml(item.result ?? "—")}</td></tr>`,
+            `<tr><td>${escapeHtml(formatDateTime(item.at))}</td><td>${escapeHtml(item.type)}</td><td>${escapeHtml(item.result ? activityResultLabels[item.result] || generalStatusLabel(item.result) : "—")}</td></tr>`,
         )
         .join("")
     : '<tr><td colspan="3" class="empty-cell">Son etkinlik kaydı yok.</td></tr>';
@@ -10131,31 +10161,44 @@ function renderStudentDetailAnalytics(data) {
     : "";
 
   panel.innerHTML = `
-    <div class="student-analytics-metrics">
-      <article><span>Doğru oranı</span><strong>${correctRatio}</strong></article>
-      <article><span>Tamamlanan alıştırma</span><strong>${performance.completedExercises}</strong></article>
-      <article><span>Okuma hızı</span><strong>${readingSpeed}</strong></article>
-      <article><span>Okuduğunu anlama</span><strong>${comprehension}</strong></article>
-    </div>
+    <p class="student-analytics-period">Analiz dönemi <strong>${escapeHtml(formatDateTime(data.period.from))} – ${escapeHtml(formatDateTime(data.period.to))}</strong></p>
+    <section class="student-analytics-summary" aria-labelledby="student-analytics-summary-title">
+      <h5 id="student-analytics-summary-title">Performans özeti</h5>
+      <div class="student-analytics-metrics">
+        <article><span>Doğru oranı</span><strong>${correctRatio}</strong><small>${performance.correct} doğru · ${performance.wrong} yanlış / ${performance.attempts} yanıt</small></article>
+        <article><span>Tamamlanan alıştırma</span><strong>${performance.completedExercises}</strong><small>${performance.exerciseSessions} toplam oturum · ${performance.abandonedExercises} yarıda kalan</small></article>
+        <article><span>Okuma hızı</span><strong>${readingSpeed}</strong><small>En son kayıtlı ölçüm</small></article>
+        <article><span>Okuduğunu anlama</span><strong>${comprehension}</strong><small>En son kayıtlı beceri sonucu</small></article>
+        <article><span>Ölçme sonuçları</span><strong>${measurementSummary}</strong><small>Başlangıç → en son ölçüm</small></article>
+        <article><span>Başlangıca göre değişim</span><strong>${improvement}</strong><small>${Number.isFinite(performance.improvementFromBaseline) ? "Karşılaştırılabilir ölçümler arasındaki fark" : "Karşılaştırılabilir ölçüm yok"}</small></article>
+      </div>
+    </section>
     <div class="student-analytics-columns">
-      <section><h5>Öğrenme yolu</h5><div class="table-wrap"><table class="data-table"><thead><tr><th>Alan</th><th>Tamamlanan</th><th>Sürüyor</th><th>Kilitli adım</th></tr></thead><tbody>${areaRows}</tbody></table></div>
-      <div class="table-wrap"><table class="data-table"><thead><tr><th>Rota</th><th>Mevcut adım</th><th>Durum</th></tr></thead><tbody>${pathRows || '<tr><td colspan="3" class="empty-cell">Rota kaydı yok.</td></tr>'}</tbody></table></div></section>
-      <section><h5>Son etkinlik</h5><div class="table-wrap"><table class="data-table"><thead><tr><th>Zaman</th><th>Etkinlik</th><th>Sonuç</th></tr></thead><tbody>${activityRows}</tbody></table></div>${data.activity.truncated ? '<p class="muted">En güncel kayıtlar gösteriliyor.</p>' : ""}${limitations}</section>
+      <section class="student-analytics-panel" aria-labelledby="student-analytics-journey-title">
+        <div class="student-analytics-panel-heading"><h5 id="student-analytics-journey-title">Öğrenme yolu ilerlemesi</h5><span>${data.journey.paths.length} rota</span></div>
+        <div class="table-wrap"><table class="data-table student-analytics-table"><thead><tr><th>Alan</th><th>Tamamlanan</th><th>Sürüyor</th><th>Kilitli</th></tr></thead><tbody>${areaRows}</tbody></table></div>
+        <div class="table-wrap"><table class="data-table student-analytics-table"><thead><tr><th>Öğrenme yolu</th><th>Mevcut istasyon</th><th>İstasyon</th></tr></thead><tbody>${pathRows || '<tr><td colspan="3" class="empty-cell">Rota kaydı yok.</td></tr>'}</tbody></table></div>
+      </section>
+      <section class="student-analytics-panel" aria-labelledby="student-analytics-activity-title">
+        <div class="student-analytics-panel-heading"><h5 id="student-analytics-activity-title">Etkinlik geçmişi</h5><span>${data.activity.total} kayıt</span></div>
+        <div class="table-wrap"><table class="data-table student-analytics-table"><thead><tr><th>Zaman</th><th>Etkinlik</th><th>Sonuç</th></tr></thead><tbody>${activityRows}</tbody></table></div>
+        ${data.activity.truncated ? '<p class="muted">En güncel kayıtlar gösteriliyor.</p>' : ""}
+      </section>
     </div>
     ${performance.skillsNeedingReview.length ? `<div class="analytics-review-note"><strong>İnceleme sinyalleri</strong><ul>${performance.skillsNeedingReview.map((item) => `<li>${escapeHtml(item.name)}: ${escapeHtml(item.reason)}</li>`).join("")}</ul></div>` : ""}
-    <section class="detail-section" aria-labelledby="analytics-question-history-title">
-      <h5 id="analytics-question-history-title">Soru ve deneme kayıtları</h5>
-      <p class="muted">Yanıtlanmış sorular, ilk deneme ve tekrar sonuçlarıyla gösterilir. Verisi olmayan süreler tahmin edilmez.</p>
+    <details class="student-analytics-notes"><summary>Veri kapsamı ve sınırlamalar</summary><div>${limitations || '<p class="muted">Bu görünüm seçili analiz döneminde kaydedilmiş sunucu verilerini gösterir.</p>'}</div></details>
+    <section class="student-analytics-question-section" aria-labelledby="analytics-question-history-title">
+      <div class="student-analytics-panel-heading"><div><h5 id="analytics-question-history-title">Soru ve deneme kayıtları</h5><p class="muted">Yanıtlar, doğruluk ve süreler soru bazında incelenebilir.</p></div></div>
       <div class="analytics-filter-controls" role="group" aria-label="Soru kayıtları filtreleri">
-        <label class="field inline-field"><span class="visually-hidden">Beceri</span><select id="analytics-question-skill"><option value="">Tüm beceriler</option><option value="RC_MAIN_IDEA">Ana düşünce</option><option value="RC_DETAIL">Ayrıntı</option><option value="RC_INFERENCE">Çıkarım</option><option value="FAST_ATTENTION">Görsel dikkat</option><option value="FAST_RECOGNITION">Hızlı tanıma</option><option value="FAST_CHUNKING">Gruplama</option></select></label>
-        <label class="field inline-field"><span class="visually-hidden">Etkinlik türü</span><select id="analytics-question-source"><option value="">Tüm etkinlikler</option><option value="LEARNING_PATH">Öğrenme yolu</option><option value="TRAINING">Antrenman</option><option value="ASSESSMENT">Ölçme</option><option value="ASSIGNMENT">Ödev</option><option value="PRACTICE">Bağımsız çalışma</option></select></label>
-        <label class="field inline-field"><span class="visually-hidden">Sonuç</span><select id="analytics-question-result"><option value="">Tüm sonuçlar</option><option value="CORRECT">Doğru</option><option value="INCORRECT">Yanlış</option><option value="UNSCORED">Puanlanmamış</option></select></label>
+        <label class="field"><span>Beceri</span><select id="analytics-question-skill"><option value="">Tüm beceriler</option><option value="RC_MAIN_IDEA">Ana düşünce</option><option value="RC_DETAIL">Ayrıntı</option><option value="RC_INFERENCE">Çıkarım</option><option value="FAST_ATTENTION">Görsel dikkat</option><option value="FAST_RECOGNITION">Hızlı tanıma</option><option value="FAST_CHUNKING">Gruplama</option></select></label>
+        <label class="field"><span>Etkinlik türü</span><select id="analytics-question-source"><option value="">Tüm etkinlikler</option><option value="LEARNING_PATH">Öğrenme yolu</option><option value="TRAINING">Antrenman</option><option value="ASSESSMENT">Ölçme</option><option value="ASSIGNMENT">Ödev</option><option value="PRACTICE">Bağımsız çalışma</option></select></label>
+        <label class="field"><span>Sonuç</span><select id="analytics-question-result"><option value="">Tüm sonuçlar</option><option value="CORRECT">Doğru</option><option value="INCORRECT">Yanlış</option><option value="UNSCORED">Puanlanmamış</option></select></label>
       </div>
       <p id="analytics-question-summary" class="muted" role="status"></p>
       <div id="analytics-question-history" class="stack" aria-live="polite"></div>
       <div class="insight-pagination"><button type="button" class="btn btn-secondary" id="analytics-question-prev" data-analytics-question-page="prev" disabled>Önceki</button><span id="analytics-question-page" aria-live="polite"></span><button type="button" class="btn btn-secondary" id="analytics-question-next" data-analytics-question-page="next" disabled>Sonraki</button></div>
     </section>
-    <p class="muted">Analitik dönemi: ${escapeHtml(formatDateTime(data.period.from))} – ${escapeHtml(formatDateTime(data.period.to))}</p>`;
+    `;
   analyticsQuestionStudentId = data.student.id;
   analyticsQuestionPage = 1;
   void loadAnalyticsStudentQuestions(1);
@@ -10198,11 +10241,78 @@ async function loadAnalyticsStudentQuestions(page = 1) {
             const session = item.session || {};
             const state =
               item.isCorrect === null ? "Puanlanmadı" : item.isCorrect ? "Doğru" : "Yanlış";
+            const stateClass =
+              item.isCorrect === null
+                ? "is-unscored"
+                : item.isCorrect
+                  ? "is-correct"
+                  : "is-incorrect";
             const time =
               item.measuredDurationMs === null || item.measuredDurationMs === undefined
                 ? "Süre ölçülmedi"
                 : analyticsDuration(item.measuredDurationMs);
-            return `<article class="insight-activity question-history-item"><div class="student-progress-label"><strong>${escapeHtml(version.prompt || "Soru metni bulunamadı")}</strong><span>${state} · ${item.responseOrder === 1 ? "İlk deneme" : `Tekrar ${item.responseOrder}`}</span></div><p class="muted">${escapeHtml(questionSourceLabel(item.source))}${session.learningStep?.title ? ` · ${escapeHtml(session.learningStep.title)}` : session.templateVersion?.template?.title ? ` · ${escapeHtml(session.templateVersion.template.title)}` : ""} · ${escapeHtml(version.question?.skill?.name || version.question?.skill?.code || "Beceri bilgisi yok")}${Number.isFinite(version.difficulty) ? ` · Güçlük ${version.difficulty}` : ""} · Oturum ${escapeHtml(item.sessionId.slice(0, 8))} · Soru v${version.version} · ${escapeHtml(formatDateTime(item.answeredAt))}</p>${version.contentVersion?.body ? `<details><summary>Okuma metni</summary><p>${escapeHtml(version.contentVersion.body)}</p></details>` : ""}<dl class="insight-facts"><div><dt>Öğrenci cevabı</dt><dd>${escapeHtml(analyticsResponseLabel(item.answer, version.options))}</dd></div><div><dt>Doğru cevap</dt><dd>${escapeHtml(correctAnswerLabel(version.correctAnswer, version.options))}</dd></div><div><dt>İlk deneme</dt><dd>${item.firstAttemptCorrect === null ? "Veri yok" : item.firstAttemptCorrect ? "Doğru" : "Yanlış"}</dd></div><div><dt>Sonuç</dt><dd>${item.finalResult === null ? state : item.finalResult ? "Doğru" : "Yanlış"}</dd></div><div><dt>Yanıt süresi</dt><dd>${escapeHtml(time)}</dd></div><div><dt>Etkileşim süresi</dt><dd>${item.interactionDurationMs === null || item.interactionDurationMs === undefined ? "Süre ölçülmedi" : escapeHtml(analyticsDuration(item.interactionDurationMs))}</dd></div><div><dt>İpucu</dt><dd>${item.hintUsed ? "Kullanıldı" : "Kullanılmadı"}</dd></div></dl>${version.explanation ? `<p><strong>Açıklama:</strong> ${escapeHtml(version.explanation)}</p>` : ""}</article>`;
+            const sourceLabel = questionSourceLabel(item.source);
+            const activityName =
+              session.learningStep?.title || session.templateVersion?.template?.title;
+            const skillName = version.question?.skill?.name || version.question?.skill?.code;
+            const metadata = [
+              sourceLabel,
+              activityName,
+              skillName,
+              Number.isFinite(version.difficulty) ? `Güçlük ${version.difficulty}` : null,
+              `Soru v${version.version}`,
+              formatDateTime(item.answeredAt),
+            ]
+              .filter(Boolean)
+              .map((value) => escapeHtml(value))
+              .join(" · ");
+            const firstAttempt =
+              item.firstAttemptCorrect === null
+                ? "Veri yok"
+                : item.firstAttemptCorrect
+                  ? "Doğru"
+                  : "Yanlış";
+            const finalResult =
+              item.finalResult === null ? state : item.finalResult ? "Doğru" : "Yanlış";
+            const interactionTime =
+              item.interactionDurationMs === null || item.interactionDurationMs === undefined
+                ? "Süre ölçülmedi"
+                : analyticsDuration(item.interactionDurationMs);
+            const readingText = version.contentVersion?.body
+              ? `<details class="analytics-question-passage"><summary>İlgili okuma metni</summary><p>${escapeHtml(version.contentVersion.body)}</p></details>`
+              : "";
+            const explanation = version.explanation
+              ? `<div class="analytics-question-explanation"><strong>Açıklama</strong><p>${escapeHtml(version.explanation)}</p></div>`
+              : "";
+            return `
+              <article class="analytics-question-card">
+                <div class="analytics-question-card-head">
+                  <div>
+                    <span class="analytics-question-attempt">
+                      ${item.responseOrder === 1 ? "İlk deneme" : `Tekrar ${item.responseOrder}`}
+                    </span>
+                    <h6>${escapeHtml(version.prompt || "Soru metni bulunamadı")}</h6>
+                  </div>
+                  <span class="analytics-question-result ${stateClass}">${state}</span>
+                </div>
+                <p class="analytics-question-meta">${metadata}</p>
+                <details class="analytics-question-details">
+                  <summary>Yanıt ve değerlendirme ayrıntıları</summary>
+                  <div class="analytics-question-details-body">
+                    <dl class="analytics-question-facts">
+                      <div><dt>Öğrenci cevabı</dt><dd>${escapeHtml(analyticsResponseLabel(item.answer, version.options))}</dd></div>
+                      <div><dt>Doğru cevap</dt><dd>${escapeHtml(correctAnswerLabel(version.correctAnswer, version.options))}</dd></div>
+                      <div><dt>İlk deneme sonucu</dt><dd>${firstAttempt}</dd></div>
+                      <div><dt>Son değerlendirme</dt><dd>${finalResult}</dd></div>
+                      <div><dt>Yanıt süresi</dt><dd>${escapeHtml(time)}</dd></div>
+                      <div><dt>Etkileşim süresi</dt><dd>${escapeHtml(interactionTime)}</dd></div>
+                      <div><dt>İpucu</dt><dd>${item.hintUsed ? "Kullanıldı" : "Kullanılmadı"}</dd></div>
+                    </dl>
+                    ${readingText}
+                    ${explanation}
+                  </div>
+                </details>
+              </article>`;
           })
           .join("")
       : '<p class="muted">Bu filtrelerle eşleşen yanıtlanmış soru yok.</p>';
