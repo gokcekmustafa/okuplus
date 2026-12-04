@@ -267,6 +267,52 @@ describe.skipIf(!process.env.DATABASE_URL)("admin student analytics", () => {
       ]),
     );
   });
+
+  it("SUPER_ADMIN silinmemiş ancak askıya alınmış tenant verisini analitikte korur", async () => {
+    await prisma.tenant.update({
+      where: { id: TENANT_INDIVIDUAL },
+      data: { status: "SUSPENDED" },
+    });
+    const eventId = "analytics-suspended-tenant-event";
+    const occurredAt = new Date();
+    try {
+      await prisma.pilotEvent.create({
+        data: {
+          tenantId: TENANT_INDIVIDUAL,
+          studentId: STUDENT_A_ID,
+          eventType: "QUESTION_ANSWERED",
+          clientEventId: eventId,
+          occurredAt,
+          createdAt: occurredAt,
+        },
+      });
+      const students = await app.inject({
+        method: "GET",
+        url: "/admin/analytics/students?tenantType=INDIVIDUAL",
+        headers: platformHeaders(),
+      });
+      expect(students.statusCode).toBe(200);
+      expect(students.json().data.items[0].tenantConnections).toContainEqual({
+        id: TENANT_INDIVIDUAL,
+        name: "Bireysel Alan",
+        type: "INDIVIDUAL",
+      });
+
+      const overview = await app.inject({
+        method: "GET",
+        url: `/admin/analytics/overview?from=${occurredAt.toISOString().slice(0, 10)}&to=${occurredAt.toISOString().slice(0, 10)}`,
+        headers: platformHeaders(),
+      });
+      expect(overview.statusCode).toBe(200);
+      expect(overview.json().data.overview.activeStudents).toBeGreaterThanOrEqual(1);
+    } finally {
+      await prisma.pilotEvent.deleteMany({ where: { tenantId: TENANT_INDIVIDUAL, clientEventId: eventId } });
+      await prisma.tenant.update({
+        where: { id: TENANT_INDIVIDUAL },
+        data: { status: "ACTIVE" },
+      });
+    }
+  });
 });
 
 describe("admin analytics helpers", () => {

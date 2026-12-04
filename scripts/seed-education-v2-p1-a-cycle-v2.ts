@@ -1254,12 +1254,9 @@ async function approvedRevisionBaseReady(
   const skillCodeById = new Map(skills.map((skill) => [skill.id, skill.code]));
   const contentById = new Map(contents.map((item) => [item.id, item]));
   const contentVersionById = new Map(contentVersions.map((item) => [item.id, item]));
-  const templateById = new Map(templates.map((item) => [item.id, item]));
   const templateVersionById = new Map(templateVersions.map((item) => [item.id, item]));
   const questionById = new Map(questions.map((item) => [item.id, item]));
   const questionVersionById = new Map(questionVersions.map((item) => [item.id, item]));
-  const unitById = new Map(units.map((item) => [item.id, item]));
-  const stepById = new Map(steps.map((item) => [item.id, item]));
   const expectedPreviousStepId = new Map(
     baseSteps.map((step) => [
       step.key,
@@ -1684,12 +1681,6 @@ async function approvedRevisionGraphState(
   const exerciseByKey = new Map(
     revision.exercises.map((exercise) => [exercise.exercise.key, exercise]),
   );
-  const assessmentByKey = new Map(
-    EDUCATION_V2_P1_A_CYCLE_V2_APPROVED_REVISION_PROGRAM.assessments.map((assessment) => [
-      assessment.key,
-      assessment,
-    ]),
-  );
   const questionChecks = revision.questions.map((expected) => {
     let identityMatches = true;
     if (expected.isNewQuestionIdentity) {
@@ -1807,7 +1798,6 @@ async function approvedRevisionGraphState(
     const actual = steps.find((item) => item.id === approvedRevisionStepId(step.key));
     if (!actual) return { key: step.key, failures: ["missing"] };
     const exercise = step.exerciseKey ? exerciseByKey.get(step.exerciseKey) : undefined;
-    const assessment = step.assessmentKey ? assessmentByKey.get(step.assessmentKey) : undefined;
     const skillCode =
       (step.contentKey && contentSkillByKey.get(step.contentKey)) ||
       (exercise && contentSkillByKey.get(exercise.exercise.contentKey));

@@ -12293,7 +12293,7 @@ async function loadAnalyticsStudents(requestId = analyticsRequest) {
             `<tr><td><button type="button" class="link-btn analytics-student-name" data-analytics-student="${escapeHtml(student.studentId)}">${escapeHtml(student.displayName)}</button><span class="muted analytics-secondary-line">${escapeHtml(student.status)}</span></td><td>${escapeHtml(student.classNames.join(", ") || "Sınıf bilgisi yok")}</td><td>${escapeHtml(student.tenantConnections?.map((tenant) => `${tenant.name} (${tenant.type === "INDIVIDUAL" ? "Bireysel" : "Kurumsal"})`).join(", ") || "Kurum bağlantısı yok")}</td><td>${student.lastActivityAt ? escapeHtml(formatDateTime(student.lastActivityAt)) : "Veri mevcut değil"}</td><td class="text-right"><button type="button" class="btn btn-primary btn-sm" data-analytics-student="${escapeHtml(student.studentId)}" data-analytics-student-open="true"><span data-analytics-detail-label aria-live="polite">Ayrıntıları aç</span><span class="btn-spinner hidden" data-analytics-detail-spinner aria-hidden="true"></span></button></td></tr>`,
         )
         .join("")
-    : '<tr><td colspan="5" class="empty-cell">Bu tarih aralığında öğrenci etkinliği bulunamadı.</td></tr>';
+    : '<tr><td colspan="5" class="empty-cell">Bu kapsamda gösterilecek öğrenci bulunamadı.</td></tr>';
   $("analytics-student-pagination").innerHTML =
     `<span class="muted">${students.total} öğrenci</span><div><button type="button" class="btn btn-ghost btn-sm" data-analytics-page="prev" ${students.page <= 1 ? "disabled" : ""}>Önceki</button><button type="button" class="btn btn-ghost btn-sm" data-analytics-page="next" ${students.page * students.pageSize >= students.total ? "disabled" : ""}>Sonraki</button></div>`;
 }

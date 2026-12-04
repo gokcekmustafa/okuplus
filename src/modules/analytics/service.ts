@@ -157,19 +157,10 @@ async function loadScopedStudents(
   }));
 }
 
-async function activePlatformTenantIds(): Promise<string[]> {
-  const tenants = await prisma.tenant.findMany({
-    where: { status: "ACTIVE", deletedAt: null },
-    select: { id: true },
-  });
-  return tenants.map((tenant) => tenant.id);
-}
-
 async function loadPlatformStudents(filters: AnalyticsStudentFilters = {}): Promise<StudentRow[]> {
   const rows = await prisma.studentProfile.findMany({
     where: {
       tenant: {
-        status: "ACTIVE",
         deletedAt: null,
         ...(filters.tenantType ? { type: filters.tenantType } : {}),
       },
@@ -204,7 +195,7 @@ async function loadPlatformStudents(filters: AnalyticsStudentFilters = {}): Prom
             studentId: { in: studentIds },
             status: "ACTIVE",
             deletedAt: null,
-            tenant: { status: "ACTIVE", deletedAt: null },
+            tenant: { deletedAt: null },
           },
           select: {
             studentId: true,
@@ -1016,7 +1007,9 @@ async function getPlatformAnalyticsOverview(
   const students = await loadPlatformStudents();
   const ids = students.map((student) => student.studentId);
   if (ids.length === 0) return emptyOverview(range);
-  const tenantIds = await activePlatformTenantIds();
+  const tenantIds = [
+    ...new Set(students.flatMap((student) => student.tenantConnections.map((tenant) => tenant.id))),
+  ];
   const base = emptyOverview(range);
   base.definitions.activeStudent =
     "Seçilen dönemde sunucuya kaydedilmiş en az bir öğrenci etkinliği olan benzersiz öğrenci";

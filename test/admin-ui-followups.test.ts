@@ -53,6 +53,9 @@ describe("management UI follow-ups", () => {
     expect(appJs).toContain("${item.sessions} oturum");
     expect(appJs).toContain("${item.events} etkinlik");
     expect(appJs).toContain("Veri mevcut değil.");
+    expect(indexHtml).toContain("Kayıtlı öğrenci toplamı tarih aralığından bağımsızdır.");
+    expect(indexHtml).toContain("varsayılan aralık son 30 gündür.");
+    expect(appJs).toContain("Bu kapsamda gösterilecek öğrenci bulunamadı.");
   });
 
   it("exposes a protected draft editor and does not present edits as publication", () => {
